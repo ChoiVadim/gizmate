@@ -60,7 +60,8 @@ The old names (`--ink`, `--card`, `--hairline`, `--danger`...) stay as aliases.
 - Primary: Apple system sans via `.system`.
 - Headings are bold SF Pro (`FlowTheme.title`), as Apple's are; the serif is gone.
 - The wordmark is the flat mark and "Gizmate" in SF Pro semibold, as Apple sets its own: one colour, no tile,
-  no pixel font (Vadim, 2026-12-22). `BrandMark.templateImage` draws the mark, the same shape as the site's.
+  no pixel font (Vadim, 2026-12-22). The app icon is the same mark on a black tile, on Apple's icon grid
+  (`Scripts/generate-icon.swift`). `BrandMark.templateImage` draws the mark, the same shape as the site's.
 
 ### Rules
 

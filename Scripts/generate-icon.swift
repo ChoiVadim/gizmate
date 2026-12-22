@@ -1,161 +1,86 @@
 #!/usr/bin/env swift
 
 import AppKit
-import Foundation
+import SwiftUI
 
-// Builds Resources/AppIcon.icns from the shipped brand artwork at
-// Sources/Gizmate/Resources/logo.png, so the Dock icon and the in-app brand
-// icon can never drift apart.
-//
-// The mark is free-form rather than sitting on a tile: the artwork is a dark
-// object with its own silhouette, and the dark rounded-square backdrop the
-// previous pixel-mascot icon used would swallow it.
+// Draws the app icon: the flat mark (site/assets/mark.svg) on a black tile, on Apple's icon grid.
+// Writes the Dock's Resources/AppIcon.icns and the same picture for the app's own dialogs,
+// Sources/Gizmate/Resources/logo.png, so the two can never drift apart.
 //
 // Usage: swift Scripts/generate-icon.swift Resources/AppIcon.icns
 
-let arguments = CommandLine.arguments
-guard arguments.count >= 2 else {
-    FileHandle.standardError.write(Data("Usage: generate-icon.swift <output.icns>\n".utf8))
-    exit(2)
-}
-
-let outputICNS = URL(fileURLWithPath: arguments[1])
-let scriptDir = URL(fileURLWithPath: arguments[0]).deletingLastPathComponent()
-let root = scriptDir.deletingLastPathComponent()
-let sourceArt = root.appendingPathComponent("Sources/Gizmate/Resources/logo.png")
-let workDir = root.appendingPathComponent(".build/icon-stage")
-let iconset = workDir.appendingPathComponent("AppIcon.iconset")
-
-try? FileManager.default.removeItem(at: workDir)
-try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
-
-guard let art = NSImage(contentsOf: sourceArt),
-      let tiff = art.tiffRepresentation,
-      let artRep = NSBitmapImageRep(data: tiff) else {
-    FileHandle.standardError.write(Data("Could not read brand artwork at \(sourceArt.path)\n".utf8))
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write(Data((message + "\n").utf8))
     exit(1)
 }
 
-/// Bounding box of everything that is not fully transparent, in image pixels.
-/// The source render is not centred in its own canvas, so drawing it as-is
-/// would leave the icon visibly off-centre in the Dock.
-func opaqueBounds(of rep: NSBitmapImageRep) -> NSRect {
-    var minX = rep.pixelsWide, minY = rep.pixelsHigh, maxX = -1, maxY = -1
-    for y in 0..<rep.pixelsHigh {
-        for x in 0..<rep.pixelsWide {
-            guard let color = rep.colorAt(x: x, y: y), color.alphaComponent > 0.02 else { continue }
-            minX = min(minX, x); maxX = max(maxX, x)
-            minY = min(minY, y); maxY = max(maxY, y)
-        }
-    }
-    guard maxX >= minX, maxY >= minY else {
-        return NSRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh)
-    }
-    return NSRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
-}
+guard CommandLine.arguments.count >= 2 else { fail("Usage: generate-icon.swift <output.icns>") }
+let output = URL(fileURLWithPath: CommandLine.arguments[1])
+let root = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().deletingLastPathComponent()
+let iconset = root.appendingPathComponent(".build/AppIcon.iconset")
+guard let mark = NSImage(contentsOf: root.appendingPathComponent("site/assets/mark.svg")) else { fail("No site/assets/mark.svg") }
 
-let contentBox = opaqueBounds(of: artRep)
-print("Artwork content box: \(Int(contentBox.width))×\(Int(contentBox.height)) "
-      + "in \(artRep.pixelsWide)×\(artRep.pixelsHigh)")
-
-// `colorAt` indexes from the top-left, AppKit draws from the bottom-left.
-let flippedContentBox = NSRect(
-    x: contentBox.minX,
-    y: CGFloat(artRep.pixelsHigh) - contentBox.maxY,
-    width: contentBox.width,
-    height: contentBox.height
-)
-
-struct Variant {
-    let pixels: Int
-    let filename: String
-}
-
-let variants: [Variant] = [
-    .init(pixels: 16,   filename: "icon_16x16.png"),
-    .init(pixels: 32,   filename: "icon_16x16@2x.png"),
-    .init(pixels: 32,   filename: "icon_32x32.png"),
-    .init(pixels: 64,   filename: "icon_32x32@2x.png"),
-    .init(pixels: 128,  filename: "icon_128x128.png"),
-    .init(pixels: 256,  filename: "icon_128x128@2x.png"),
-    .init(pixels: 256,  filename: "icon_256x256.png"),
-    .init(pixels: 512,  filename: "icon_256x256@2x.png"),
-    .init(pixels: 512,  filename: "icon_512x512.png"),
-    .init(pixels: 1024, filename: "icon_512x512@2x.png")
-]
-
-/// Fraction of the tile the mark spans. Apple's icon grid leaves a margin, and
-/// filling the square edge to edge makes an icon look oversized next to its
-/// neighbours in the Dock.
-let contentScale: CGFloat = 0.86
-
-func renderIcon(pixels size: Int) throws -> NSBitmapImageRep {
-    guard let bitmap = NSBitmapImageRep(
-        bitmapDataPlanes: nil,
-        pixelsWide: size,
-        pixelsHigh: size,
-        bitsPerSample: 8,
-        samplesPerPixel: 4,
-        hasAlpha: true,
-        isPlanar: false,
-        colorSpaceName: .deviceRGB,
-        bytesPerRow: 0,
-        bitsPerPixel: 0
-    ) else {
-        throw NSError(domain: "icon", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to create bitmap"])
-    }
-    bitmap.size = NSSize(width: size, height: size)
-
+/// Everything is in the grid's 1024 units: an 824 tile in the middle, its shadow in the margin.
+func render(pixels: Int) -> Data {
+    guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8,
+                                        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                        bytesPerRow: 0, bitsPerPixel: 0),
+          let graphics = NSGraphicsContext(bitmapImageRep: bitmap) else { fail("No bitmap at \(pixels) px") }
     NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-    NSGraphicsContext.current?.imageInterpolation = .high
     defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = graphics
+    graphics.imageInterpolation = .high
+    let context = graphics.cgContext
+    let unit = CGFloat(pixels) / 1024
+    context.scaleBy(x: unit, y: unit)
 
-    let side = CGFloat(size) * contentScale
-    let aspect = flippedContentBox.width / flippedContentBox.height
-    let drawSize = aspect >= 1
-        ? NSSize(width: side, height: side / aspect)
-        : NSSize(width: side * aspect, height: side)
-    let destination = NSRect(
-        x: (CGFloat(size) - drawSize.width) / 2,
-        y: (CGFloat(size) - drawSize.height) / 2,
-        width: drawSize.width,
-        height: drawSize.height
-    )
-
-    art.draw(
-        in: destination,
-        from: flippedContentBox,
-        operation: .sourceOver,
-        fraction: 1.0,
-        respectFlipped: true,
-        hints: [.interpolation: NSImageInterpolation.high.rawValue]
-    )
-
-    return bitmap
-}
-
-func writePNG(_ bitmap: NSBitmapImageRep, to url: URL) throws {
-    guard let png = bitmap.representation(using: .png, properties: [:]) else {
-        throw NSError(domain: "icon", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to encode PNG"])
+    func gradient(_ colors: [(CGFloat, CGFloat)], from top: CGFloat, to bottom: CGFloat) {
+        let stops = colors.map { CGColor(red: $0.0, green: $0.0, blue: $0.0 + 0.012, alpha: 1) } as CFArray
+        let shade = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: stops, locations: colors.map(\.1))!
+        context.drawLinearGradient(shade, start: CGPoint(x: 512, y: top), end: CGPoint(x: 512, y: bottom), options: [])
     }
-    try png.write(to: url)
+
+    let tileRect = CGRect(x: 100, y: 100, width: 824, height: 824)
+    let tile = RoundedRectangle(cornerRadius: 185.4, style: .continuous).path(in: tileRect).cgPath
+    context.saveGState()
+    // A shadow is measured in pixels, whatever the scale.
+    context.setShadow(offset: CGSize(width: 0, height: -10 * unit), blur: 28 * unit, color: CGColor(gray: 0, alpha: 0.3))
+    context.setFillColor(gray: 0.08, alpha: 1)
+    context.addPath(tile)
+    context.fillPath()
+    context.restoreGState()
+
+    context.saveGState()
+    context.addPath(tile)
+    context.clip()
+    gradient([(0.29, 0), (0.12, 0.55), (0.04, 1)], from: tileRect.maxY, to: tileRect.minY)
+    // The light along the rim: half the stroke is outside the clip.
+    context.setStrokeColor(gray: 1, alpha: 0.14)
+    context.setLineWidth(6)
+    context.addPath(tile)
+    context.strokePath()
+    context.restoreGState()
+
+    let box = CGRect(x: 232, y: 232, width: 560, height: 560)
+    context.beginTransparencyLayer(auxiliaryInfo: nil)
+    mark.draw(in: box)
+    context.setBlendMode(.sourceIn)
+    gradient([(1, 0), (0.88, 1)], from: box.maxY, to: box.minY)
+    context.endTransparencyLayer()
+
+    guard let png = bitmap.representation(using: .png, properties: [:]) else { fail("No PNG at \(pixels) px") }
+    return png
 }
 
-for variant in variants {
-    let image = try renderIcon(pixels: variant.pixels)
-    let url = iconset.appendingPathComponent(variant.filename)
-    try writePNG(image, to: url)
-    print("Wrote \(variant.filename) (\(variant.pixels)px)")
+try? FileManager.default.removeItem(at: iconset)
+try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
+for points in [16, 32, 128, 256, 512] {
+    try render(pixels: points).write(to: iconset.appendingPathComponent("icon_\(points)x\(points).png"))
+    try render(pixels: points * 2).write(to: iconset.appendingPathComponent("icon_\(points)x\(points)@2x.png"))
 }
+try render(pixels: 512).write(to: root.appendingPathComponent("Sources/Gizmate/Resources/logo.png"))
 
-let process = Process()
-process.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
-process.arguments = ["-c", "icns", "-o", outputICNS.path, iconset.path]
-try process.run()
-process.waitUntilExit()
-guard process.terminationStatus == 0 else {
-    FileHandle.standardError.write(Data("iconutil failed (status \(process.terminationStatus))\n".utf8))
-    exit(process.terminationStatus)
-}
-print("Built \(outputICNS.path)")
+let iconutil = try Process.run(URL(fileURLWithPath: "/usr/bin/iconutil"), arguments: ["-c", "icns", "-o", output.path, iconset.path])
+iconutil.waitUntilExit()
+guard iconutil.terminationStatus == 0 else { fail("iconutil failed") }
+print("Built \(output.path)")
