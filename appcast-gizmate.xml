@@ -54,5 +54,16 @@
                 type="application/octet-stream"
                 sparkle:edSignature="47ZdgyRgpiwANb7KVfcCCvujZ4qFPxl2NX8DYCAZxj2PxceHyVEUc8tINyZlPJzEyHl3pceRav21TR9hUTIiBA==" length="40880053" />
         </item>
+        <item>
+            <title>Version 0.4.6</title>
+            <pubDate>Tue, 22 Dec 2026 11:22:13 +0000</pubDate>
+            <sparkle:version>12</sparkle:version>
+            <sparkle:shortVersionString>0.4.6</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure
+                url="https://github.com/ChoiVadim/gizmate/releases/download/gizmate-v0.4.6/Gizmate-0.4.6.dmg"
+                type="application/octet-stream"
+                sparkle:edSignature="pjvIQwCh5XHNOe1K8f1sPxlraLkJEwf35XpZJ+PmEONcTh72LNrqbmSrPiUbCyvr4OItJDHW5YaLss+cKna2DA==" length="40983267" />
+        </item>
     </channel>
 </rss>
