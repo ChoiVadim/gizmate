@@ -177,6 +177,7 @@ pkill -x Gizmate ; swift build && swift run Gizmate
   choices' third, and every tool in its own real window. Its answers about the page's texts are written in `TEXTS`: a changed text needs its line there.
   The gallery shows every placed tool that has a window; its pictures are `site/scripts/live/cards.py`'s, never a screenshot by hand:
   whole, cut at the end of a row, corners in the picture's own scale (Vadim, 2026-12-22: no empty space, no wrong corners).
+  On the pages the logo is the flat mark with no tile, as Apple's: `mark.svg` in the dark bars, `icon.svg` in the tab, black on a light one (Vadim, 2026-12-22).
   After changing an edge or ring tool, `layout.json`'s ring or the kit, rebuild it. Then `cards.py`. Never edit `site/live/` by hand.
 
 ## History
