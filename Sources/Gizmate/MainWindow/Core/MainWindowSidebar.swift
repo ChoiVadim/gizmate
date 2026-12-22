@@ -95,7 +95,7 @@ struct SidebarView: View {
             if bridge.section.isSettingsPage {
                 backButton
             } else {
-                brandMark
+                Wordmark()
             }
             Spacer(minLength: 0)
             if bridge.updateAvailable {
@@ -111,27 +111,6 @@ struct SidebarView: View {
         .frame(height: 34)
     }
 
-    private var brandMark: some View {
-        HStack(alignment: .center, spacing: 11) {
-            Image(nsImage: Self.brandIcon)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(width: 32, height: 32)
-            // "Gizmate" with a small round β badge raised like a superscript.
-            HStack(alignment: .top, spacing: 1) {
-                Text("Gizmate")
-                    .font(.gizmatePixel(18))
-                    .foregroundStyle(.white)
-                    .fixedSize()
-                Text("β")
-                    .font(.system(size: 12, weight: .heavy))
-                    .foregroundStyle(FlowTheme.accent)
-                    .offset(y: -2)
-            }
-        }
-    }
-
     /// Styled as an unselected row so it reads as something you press. Drawn
     /// at the header's own inset (`padding(.horizontal, -10)` undoes the
     /// header's, then the row adds its own 10 back), so the chevron lands in
@@ -142,8 +121,24 @@ struct SidebarView: View {
         }
         .padding(.horizontal, -10)
     }
+}
 
-    private static let brandIcon: NSImage = BrandMark.trimmedIcon ?? NSApp.applicationIconImage
+/// The flat mark and the name in SF Pro, as Apple sets its own, with a quiet "Beta".
+struct Wordmark: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(nsImage: BrandMark.templateImage(height: 19))
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text("Gizmate")
+                    .font(.system(size: 17, weight: .semibold))
+                Text("Beta")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+            .fixedSize()
+        }
+        .foregroundStyle(.white)
+    }
 }
 
 // MARK: - Rows

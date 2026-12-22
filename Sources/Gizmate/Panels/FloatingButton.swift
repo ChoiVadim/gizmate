@@ -64,16 +64,13 @@ final class FloatingTranslateButtonController {
     private static var warmed = false
 
     /// Builds, a moment after launch, what the first ring of a session would
-    /// otherwise build under the press: the brand mark's mask (a walk over
-    /// the whole artwork, 110 ms of the 300 the first open used to take) and
-    /// the glass. A ring that is never shown costs nothing to throw away. Not
+    /// otherwise build under the press: the glass. A ring that is never shown costs nothing to throw away. Not
     /// the real slots: reading those asks the front browser for its address,
     /// which is not a question to put to it at launch.
     static func warmUp() {
         guard !warmed else { return }
         warmed = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            _ = BrandMark.templateImage(height: 18)
             let slots = [RingItem.symbol("circle", label: "Warm", handler: {})]
             _ = RadialActionMenuController(centeredOn: .zero, ignoring: nil, slots: slots, onDismiss: {})
         }
@@ -390,15 +387,9 @@ final class FloatingTranslateButtonView: NSView {
     /// The gizmo centered in a button-sized canvas, same baked-in padding
     /// contract as `glyphImage(symbolName:)` so frame animations scale it.
     ///
-    /// `BrandMark.templateImage` rather than the full-colour artwork: the mark
-    /// is a black body, which would vanish into this bar. The template is the
-    /// silhouette with the two slots punched back out, tinted white here the
-    /// same way a symbol glyph is. It also caches per height, so the mark is
-    /// built once even though this handler can re-run at draw time.
+    /// The flat mark, tinted white here the same way a symbol glyph is.
     private static func gizmoGlyphImage() -> NSImage {
-        guard let mark = BrandMark.templateImage(height: 18) else {
-            return glyphImage(symbolName: "sparkles")
-        }
+        let mark = BrandMark.templateImage(height: 18)
         let side = AskGizmateFloatingTargetPresentationPolicy.buttonSize
         return NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
             let target = NSRect(

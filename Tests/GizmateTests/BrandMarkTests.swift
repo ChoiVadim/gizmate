@@ -2,27 +2,25 @@ import AppKit
 import XCTest
 @testable import Gizmate
 
-/// The menu bar mark is derived from the artwork at runtime rather than shipped
-/// as a hand-made asset, so the mask builder is the thing that can silently
-/// break — either by filling the eye slots in (a featureless blob) or by biting
-/// chunks out of the silhouette where the plate meets the body.
+/// The flat mark is drawn in code: a wrong fill rule closes the eyes and leaves a blob.
 final class BrandMarkTests: XCTestCase {
+    /// Also the guard on `GizmateResources`: it fails when the bundle is not found.
+    func testTheAppIconIsInTheBundle() {
+        XCTAssertNotNil(BrandMark.appIcon)
+    }
+
     func testTemplateMarkIsATemplateWithSaneProportions() throws {
-        let mark = try XCTUnwrap(BrandMark.templateImage(height: 18))
+        let mark = BrandMark.templateImage(height: 18)
         XCTAssertTrue(mark.isTemplate, "A coloured status item would vanish on a dark menu bar.")
         XCTAssertEqual(mark.size.height, 18, accuracy: 0.5)
-        // The artwork is roughly square; a wildly different ratio means the
-        // content box was measured wrong.
         let ratio = mark.size.width / mark.size.height
         XCTAssertGreaterThan(ratio, 0.6)
         XCTAssertLessThan(ratio, 1.6)
     }
 
     func testEyeSlotsArePunchedThroughTheSilhouette() throws {
-        // Ask for a large mark so the slots survive the box filter and the
-        // assertion is about the mask, not about downsampling.
-        let mark = try XCTUnwrap(BrandMark.templateImage(height: 128))
-        let rep = try XCTUnwrap(mark.representations.first as? NSBitmapImageRep)
+        let mark = BrandMark.templateImage(height: 128)
+        let rep = try XCTUnwrap(mark.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
         let width = rep.pixelsWide, height = rep.pixelsHigh
         let data = try XCTUnwrap(rep.bitmapData)
         let samples = rep.samplesPerPixel
@@ -50,8 +48,7 @@ final class BrandMarkTests: XCTestCase {
             rowsWithHoles, 0,
             "No enclosed transparent region — the eye slots were filled in, leaving a blob."
         )
-        // The slots are a small feature. If most of the mark is holes, the mask
-        // inverted or the brightness threshold caught the body too.
+        // The eyes are a small feature: mostly holes means the fill is inverted.
         XCTAssertLessThan(rowsWithHoles, height / 2)
     }
 }

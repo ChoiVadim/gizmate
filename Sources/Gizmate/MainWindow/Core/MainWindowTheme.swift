@@ -46,16 +46,6 @@ enum FlowTheme {
     }
 }
 
-extension Font {
-    /// Pixelify wordmark. Reuse GizmateFont's resolved NSFont (which registers the
-    /// bundled Pixelify and falls back safely), then bridge to SwiftUI via CoreText
-    /// so the custom family resolves reliably under `swift run` and in the app.
-    static func gizmatePixel(_ size: CGFloat) -> Font {
-        let nsFont = GizmateFont.pixelPrompt(size: size)
-        return Font(CTFontCreateWithName(nsFont.fontName as CFString, size, nil))
-    }
-}
-
 /// Forces subtle, auto-hiding overlay scrollers even when macOS is set to
 /// "always show scroll bars". Drop inside a ScrollView's content so it can reach
 /// the backing `NSScrollView` via `enclosingScrollView`.

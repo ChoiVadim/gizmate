@@ -204,7 +204,7 @@ extension GizmateApp {
     private func makeStatusBarIcon() -> NSImage {
         // ponytail: 15pt matches the cap height of stock menu bar glyphs (Wi-Fi,
         // battery, input source) in the 22pt bar. 18 read as oversized.
-        BrandMark.templateImage(height: 15) ?? NSApp.applicationIconImage
+        BrandMark.templateImage(height: 15)
     }
 
     func refreshStatusBarIcon() {

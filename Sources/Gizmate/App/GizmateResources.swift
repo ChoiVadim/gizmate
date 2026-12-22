@@ -1,6 +1,6 @@
 import Foundation
 
-/// The app's own resources: the wordmark, the ring glyphs, the Pixelify font.
+/// The app's own resources: the app icon, the ring glyphs, the shipped gizmos.
 /// Everything reads them through here, never through
 /// `Bundle.module`.
 ///

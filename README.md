@@ -231,7 +231,7 @@ is ported from [Orca](https://github.com/stablyai/orca) and
 [Sparkle](https://github.com/sparkle-project/Sparkle), the permission guide from
 [PermissionGuide](https://github.com/fcjr/PermissionGuide), Telegram from
 [TDLib](https://github.com/tdlib/td), icons from [Phosphor](https://phosphoricons.com)
-(MIT) and the pixel font from Pixelify Sans (OFL).
+(MIT).
 
 <br>
 

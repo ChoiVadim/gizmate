@@ -94,7 +94,7 @@ else
 fi
 cp "$ICNS_PATH" "$RESOURCES_DIR/AppIcon.icns"
 
-# SwiftPM emits target resources (the PixelifySans font, etc.) into a generated
+# SwiftPM emits target resources (the app icon, the shipped gizmos) into a generated
 # `Gizmate_Gizmate.bundle` next to the product binary, and `Bundle.module` is
 # generated code that looks in exactly two places:
 #
