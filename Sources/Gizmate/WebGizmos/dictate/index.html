@@ -1,5 +1,6 @@
 <script>
-// Speak and your words are typed where the caret is, phrase by phrase. Press again (or click the REC pill) to stop.
-// Runs on OpenAI's realtime transcription, so it needs an OpenAI key in Settings › Providers.
+// Speak, press again (or click the REC pill), and your words are typed where the caret is. Free, on this Mac's own
+// speech models (macOS 26), in the language of the keyboard. With an OpenAI key in Settings › Providers it hears any
+// language and types phrase by phrase.
 gizmate.dictate({ into: 'app' }).catch((e) => gizmate.toast(e.message)).finally(() => gizmate.close());
 </script>

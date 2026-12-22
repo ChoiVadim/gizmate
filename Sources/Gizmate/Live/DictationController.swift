@@ -2,8 +2,10 @@ import AppKit
 import Carbon.HIToolbox
 import Foundation
 
-/// Plain dictation: mic → realtime STT → each completed phrase is typed into
+/// Plain dictation: mic → speech to text → the words are typed into
 /// whatever field holds the caret (⌘V paste, like the rewrite/replace flow).
+/// With an OpenAI key its realtime model hears any language and types phrase by
+/// phrase. Without one this Mac's own does it free (`LocalTranscription`).
 /// A small floating REC pill shows elapsed time; clicking it stops. The
 /// user's clipboard is snapshotted once at start and restored after stop.
 @MainActor
@@ -37,16 +39,24 @@ final class DictationController: NSObject {
     private var generation: UUID?
     private var permissionTask: Task<Void, Never>?
     private var recordingCleanup: (@MainActor () -> Void)?
+    /// Waits for the words still being heard when the person stops.
+    var drain: (@MainActor () async -> Void)?
+    private var isDraining = false
 
     typealias RecordingStarter = @MainActor (
-        String, @escaping @MainActor (String) -> Void, @escaping @MainActor () -> Void
+        String?, @escaping @MainActor (String) -> Void, @escaping @MainActor () -> Void
     ) -> (@MainActor () -> Void)
 
     private let requestAuthorization: @MainActor () async -> Bool
     private let recordingStarter: RecordingStarter?
+    private let hearsHere: Bool
+
+    /// Whether this macOS has speech models of its own to offer.
+    nonisolated static var macOSHears: Bool { if #available(macOS 26.0, *) { true } else { false } }
 
     init(requestAuthorization: @escaping @MainActor () async -> Bool = { await MicrophoneCapture.requestAuthorization() },
-         recordingStarter: RecordingStarter? = nil) {
+         recordingStarter: RecordingStarter? = nil, hearsHere: Bool = DictationController.macOSHears) {
+        self.hearsHere = hearsHere
         self.requestAuthorization = requestAuthorization
         self.recordingStarter = recordingStarter
         super.init()
@@ -84,7 +94,8 @@ final class DictationController: NSObject {
 
     private func start(apiKey: String?, requestID: UUID, cancellation: CancellationFlag? = nil) {
         generation = requestID
-        guard let apiKey, !apiKey.isEmpty else {
+        let apiKey = apiKey?.isEmpty == false ? apiKey : nil
+        guard apiKey != nil || hearsHere else {
             onMissingAPIKey?()
             finish(requestID: requestID, cancelled: true)
             return
@@ -113,7 +124,9 @@ final class DictationController: NSObject {
                 // A starter may synchronously fail before returning its cleanup.
                 if self.generation == requestID { self.recordingCleanup = cleanup }
                 else { cleanup() }
-            } else {
+            } else if apiKey == nil, #available(macOS 26.0, *) {
+                self.startLocalRecording(requestID: requestID, onPhrase: onPhrase, onFailure: onFailure)
+            } else if let apiKey {
                 self.startNativeRecording(apiKey: apiKey, requestID: requestID, cancellation: cancellation, onPhrase: onPhrase, onFailure: onFailure)
             }
         }
@@ -134,6 +147,49 @@ final class DictationController: NSObject {
         self.mic = mic
         mic.start()
         guard generation == requestID, cancellation?.isCancelled != true else { return }
+        showRecording(requestID)
+    }
+
+    @available(macOS 26.0, *)
+    private func startLocalRecording(requestID: UUID, onPhrase: @escaping @MainActor (String) -> Void,
+                                     onFailure: @escaping @MainActor () -> Void) {
+        recordingCleanup = { ToastHUD.shared.release() }
+        Task { @MainActor [weak self] in
+            guard let locale = await LocalTranscription.locale() else {
+                guard self?.generation == requestID else { return }
+                self?.onMissingAPIKey?()
+                return onFailure()
+            }
+            let language = LocalTranscription.name(locale)
+            do {
+                let session = try await LocalTranscriptionSession(LocalTranscription.transcriber(locale) {
+                    ToastHUD.shared.show(text: "Getting \(language) ready, the first time only…", held: true)
+                })
+                // Pressed again while the language was on its way.
+                guard let self, self.generation == requestID else { return }
+                session.onPhrase = onPhrase
+                session.onFailed = { ToastHUD.shared.show(text: $0); onFailure() }
+                session.start()
+                self.recordingCleanup = { session.cancel() }
+                self.drain = { await session.finish() }
+                let mic = MicrophoneCapture()
+                mic.onBuffer = { session.append($0) }
+                mic.onError = { message in Task { @MainActor in ToastHUD.shared.show(text: message); onFailure() } }
+                self.mic = mic
+                mic.start()
+                guard self.generation == requestID else { return }
+                self.showRecording(requestID)
+                // It hears one language, so it says which.
+                ToastHUD.shared.show(text: "Dictating in \(language)")
+            } catch {
+                guard self?.generation == requestID else { return }
+                ToastHUD.shared.show(text: "\(language) dictation is not ready: \(error.localizedDescription)")
+                onFailure()
+            }
+        }
+    }
+
+    private func showRecording(_ requestID: UUID) {
         showPill()
         startedAt = Date()
         elapsedTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -145,8 +201,17 @@ final class DictationController: NSObject {
     }
 
     func stop() {
-        guard let generation else { return }
-        finish(requestID: generation, cancelled: false)
+        guard let generation, !isDraining else { return }
+        guard let drain else { return finish(requestID: generation, cancelled: false) }
+        isDraining = true
+        mic?.stop()
+        pill?.orderOut(nil)
+        Task { await drain(); finish(requestID: generation, cancelled: false) }
+        // A model that never answers must not hold the tool that is waiting.
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            finish(requestID: generation, cancelled: false)
+        }
     }
 
     /// Unlike user stop, cancellation discards any partial transcript.
@@ -161,6 +226,8 @@ final class DictationController: NSObject {
         permissionTask?.cancel()
         permissionTask = nil
         isRunning = false
+        isDraining = false
+        drain = nil
         let cleanup = recordingCleanup
         recordingCleanup = nil
         cleanup?()

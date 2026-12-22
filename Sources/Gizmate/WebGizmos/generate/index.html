@@ -97,7 +97,7 @@
 // followed with task_status to a result_url, a fetch_call or the status body's links. Several can run at once, they
 // go on while the panel is closed (a notification says when one is ready), and a task survives a reload.
 // Not from treg's catalog (LOCAL): the Mac's own voices (gizmate.speak, free), and Transcribe, since treg has no
-// speech-to-text: gizmate.transcribe on the person's OpenAI key, or Gemini 3.8 Flash on treg hearing the file inline.
+// speech-to-text: gizmate.transcribe on this Mac (free) or on the person's OpenAI key, or Gemini 3.8 Flash on treg hearing the file inline.
 // A picture dropped or pasted (⌘V) is what Image and Video start from: Gemini's image models take it inline, the video
 // models that list frame_images (or MiniMax H3's content) take one or two as the first and last frame.
 // Results: click for Quick Look (or to play a sound), drag out, right-click for Save, Copy, Use This Prompt, Delete.
@@ -123,6 +123,7 @@ const LOCAL = {
       { path: 'rate', knob: 'speed', label: 'Speed', value: 'normal', choices: [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']] }] }];
   },
   transcribe: async () => [
+    { id: 'mac.transcribe', name: 'This Mac', usd: 0, free: true },
     { id: 'openai.transcribe', name: 'OpenAI (Your Key)', usd: 0 },
     { id: GEMINI, name: 'Google Gemini 3.8 Flash', usd: 0.1 }],
 };
@@ -504,6 +505,7 @@ $('go').onclick = () => {
 // The models that are not a treg template: each makes its files from the item.
 const ENGINES = {
   'mac.speak': async (item) => [await gizmate.speak(item.prompt, { voice: item.options.voice || undefined, rate: item.options.rate, file: `${DATA}/${stamp(item)}.m4a` })],
+  'mac.transcribe': async (item) => [await keepText(item, (await gizmate.transcribe(item.file, { local: true })).text)],
   'openai.transcribe': async (item) => [await keepText(item, (await gizmate.transcribe(item.file)).text)],
   [GEMINI]: async (item) => {
     // ponytail: the file goes inline as base64, which Gemini takes up to 100 MB; past that, `treg host` and a fileUri.

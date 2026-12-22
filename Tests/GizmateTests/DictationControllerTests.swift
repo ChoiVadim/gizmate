@@ -153,4 +153,49 @@ final class DictationControllerTests: XCTestCase {
         controller.stop()
         XCTAssertEqual(cleanups, 1)
     }
+
+    /// Dictate is free on a macOS with speech models of its own: no key, and nothing asked.
+    @MainActor func testWithoutAKeyThisMacListensAndAnOlderOneAsksForTheKey() async {
+        var asked = 0
+        let started = expectation(description: "started")
+        let here = DictationController(requestAuthorization: { true }, recordingStarter: { key, _, _ in
+            XCTAssertNil(key)
+            started.fulfill()
+            return {}
+        }, hearsHere: true)
+        here.onMissingAPIKey = { asked += 1 }
+        here.start(apiKey: "")
+        await fulfillment(of: [started], timeout: 2)
+        XCTAssertEqual(asked, 0)
+        here.cancel()
+
+        let older = DictationController(requestAuthorization: { true }, recordingStarter: { _, _, _ in XCTFail("must not start"); return {} },
+                                        hearsHere: false)
+        older.onMissingAPIKey = { asked += 1 }
+        let heard = await older.dictate(apiKey: nil)
+        XCTAssertNil(heard)
+        XCTAssertEqual(asked, 1)
+    }
+
+    /// This Mac's models give most of the words after the stop, and a second press must not lose them.
+    @MainActor func testStopWaitsForTheWordsStillBeingHeard() async {
+        let started = expectation(description: "started")
+        var phrase: (@MainActor (String) -> Void)?
+        let controller = DictationController(requestAuthorization: { true }, recordingStarter: { _, say, _ in
+            phrase = say
+            started.fulfill()
+            return {}
+        }, hearsHere: true)
+        let task = Task { await controller.dictate(apiKey: nil) }
+        await fulfillment(of: [started], timeout: 2)
+        controller.drain = {
+            try? await Task.sleep(for: .milliseconds(50))
+            phrase?("last words")
+        }
+        controller.stop()
+        controller.stop()
+        let heard = await task.value
+        XCTAssertEqual(heard, "last words")
+        XCTAssertFalse(controller.isRunning)
+    }
 }

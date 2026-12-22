@@ -51,13 +51,24 @@ final class PCM16Downsampler {
         commonFormat: .pcmFormatInt16, sampleRate: 24000, channels: 1, interleaved: true
     )!
 
+    private let target: AVAudioFormat
     private var converter: AVAudioConverter?
     private var converterInputFormat: AVAudioFormat?
 
+    init(target: AVAudioFormat = PCM16Downsampler.targetFormat) {
+        self.target = target
+    }
+
     func pcm16Data(from input: AVAudioPCMBuffer) throws -> Data {
+        let output = try convert(input)
+        guard let channel = output.int16ChannelData else { return Data() }
+        return Data(bytes: channel[0], count: Int(output.frameLength) * MemoryLayout<Int16>.size)
+    }
+
+    func convert(_ input: AVAudioPCMBuffer) throws -> AVAudioPCMBuffer {
         let inputFormat = input.format
         if converter == nil || converterInputFormat != inputFormat {
-            converter = AVAudioConverter(from: inputFormat, to: Self.targetFormat)
+            converter = AVAudioConverter(from: inputFormat, to: target)
             converterInputFormat = inputFormat
         }
         guard let converter else {
@@ -66,10 +77,10 @@ final class PCM16Downsampler {
             ])
         }
 
-        let ratio = Self.targetFormat.sampleRate / inputFormat.sampleRate
+        let ratio = target.sampleRate / inputFormat.sampleRate
         let capacity = AVAudioFrameCount((Double(input.frameLength) * ratio).rounded(.up)) + 1024
-        guard let output = AVAudioPCMBuffer(pcmFormat: Self.targetFormat, frameCapacity: capacity) else {
-            return Data()
+        guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else {
+            throw NSError(domain: "PCM16Downsampler", code: 2)
         }
 
         var consumed = false
@@ -84,9 +95,7 @@ final class PCM16Downsampler {
             return input
         }
         if let conversionError { throw conversionError }
-
-        guard let channel = output.int16ChannelData else { return Data() }
-        return Data(bytes: channel[0], count: Int(output.frameLength) * MemoryLayout<Int16>.size)
+        return output
     }
 }
 
@@ -94,6 +103,8 @@ final class PCM16Downsampler {
 /// PCM16 byte chunks.
 final class MicrophoneCapture {
     var onPCM: ((Data) -> Void)?
+    /// The sound as the microphone gives it, for the models on this Mac.
+    var onBuffer: ((AVAudioPCMBuffer) -> Void)?
     var onError: ((String) -> Void)?
 
     private let engine = AVAudioEngine()
@@ -122,8 +133,10 @@ final class MicrophoneCapture {
             return
         }
         input.installTap(onBus: 0, bufferSize: 2400, format: format) { [weak self] buffer, _ in
-            guard let self, let data = try? self.downsampler.pcm16Data(from: buffer) else { return }
-            self.onPCM?(data)
+            guard let self else { return }
+            self.onBuffer?(buffer)
+            guard let onPCM = self.onPCM, let data = try? self.downsampler.pcm16Data(from: buffer) else { return }
+            onPCM(data)
         }
         didInstallTap = true
         do {

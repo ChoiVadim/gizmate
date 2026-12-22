@@ -166,7 +166,7 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "transcribe":
             let url = Self.url(string("path"), in: instance.gizmo)
             guard FileManager.default.fileExists(atPath: url.path) else { throw WebGizmo.Problem("transcribe: no file at \(url.path)") }
-            return try await WebTranscription.transcribe(url, language: a["language"] as? String, timestamps: a["timestamps"] as? Bool ?? false)
+            return try await WebTranscription.transcribe(url, language: a["language"] as? String, timestamps: a["timestamps"] as? Bool ?? false, local: a["local"] as? Bool ?? false)
 
         case "type":
             // Key by key, each carrying its own character, so the layout in use does not matter.

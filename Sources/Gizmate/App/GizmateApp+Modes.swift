@@ -36,8 +36,8 @@ extension GizmateApp {
         ToastHUD.shared.show(text: "Writing in \(next.displayName)")
     }
 
-    /// Dictation shares live translation's OpenAI realtime dependency (and
-    /// its key gate + mic-permission alerts).
+    /// On the person's OpenAI key when there is one, else on this Mac's own speech models (macOS 26).
+    /// The key window opens only on an older macOS.
     @MainActor
     func toggleDictation() {
         dictationController.toggle(apiKey: KeychainStore.apiKey(for: .openAI))
@@ -73,7 +73,7 @@ extension GizmateApp {
         Task {
             let response = await GizmateAlertController(
                 title: "Microphone access needed",
-                message: "Live captions listen to your microphone. Allow access under System Settings → Privacy & Security → Microphone, then start again.",
+                message: "Dictate and Live listen to your microphone. Allow access under System Settings → Privacy & Security → Microphone, then start again.",
                 primaryButtonTitle: "Open Settings",
                 secondaryButtonTitle: "Cancel"
             ).present()

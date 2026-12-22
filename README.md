@@ -42,8 +42,8 @@ More than 50 tools ship with Gizmate. These 27 are on your ring and screen edges
 first launch, the way its maker uses them; [browse all of them](Sources/Gizmate/WebGizmos),
 each a folder you can read.
 
-**17 of the 27 need no AI, no account and no key.** Explain, Rewrite, Reply, Ask,
-Dictate and Live use a [model](#models). Cloud, Saved Messages, Inbox and Generate
+**17 of the 27 need no AI, no account and no key.** Explain, Rewrite, Reply, Ask
+and Live use a [model](#models), and so does Dictate before macOS 26. From macOS 26 it is free, on your Mac. Cloud, Saved Messages, Inbox and Generate
 connect to a service you sign in to.
 
 **The ring**
@@ -188,7 +188,7 @@ and each asks when you first open it:
 | Changing tools by asking | Claude Code or Codex | **Home**: Install, then Sign in |
 | Cloud, and Gmail, Outlook, Slack, Instagram in Inbox | [Composio](https://composio.dev) | Press **Connect** in the tool, sign in to Composio in the browser and allow Gizmate, then sign in to the app itself |
 | Generate, Place Lookup | [treg](https://treg.to) | Press **Connect treg**, sign in with Google, GitHub or an emailed code, and allow Gizmate. Calls are paid from your treg balance |
-| Dictate, Live | OpenAI | Paste an API key when it asks. Paid per use |
+| Live, and Dictate before macOS 26 | OpenAI | Paste an API key when it asks. Paid per use |
 | Saved Messages, Telegram in Inbox | Telegram | Scan the QR code with your phone |
 
 A small window beside the browser shows each step and closes by itself when it is done. Everything

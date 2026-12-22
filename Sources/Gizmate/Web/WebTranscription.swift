@@ -1,21 +1,35 @@
 import AVFoundation
 import Foundation
 
-/// `gizmate.transcribe`: an audio or video file, any length, as text, through
-/// the person's OpenAI key (the one dictation already uses). The file is cut
+/// `gizmate.transcribe`: an audio or video file, any length, as text: through
+/// the person's OpenAI key (the one dictation already uses), or free on this
+/// Mac without one, or when `local` asks for it. For OpenAI the file is cut
 /// into 20-minute M4A pieces so each stays under the upload limit.
 enum WebTranscription {
     static let piece: Double = 20 * 60
 
-    static func transcribe(_ url: URL, language: String?, timestamps: Bool) async throws -> [String: Any] {
-        guard let key = KeychainStore.apiKey(for: .openAI), !key.isEmpty else {
-            throw WebGizmo.Problem("transcribe runs on OpenAI, so it needs an OpenAI API key in Settings › Providers")
+    static func transcribe(_ url: URL, language: String?, timestamps: Bool, local: Bool = false) async throws -> [String: Any] {
+        let key = local ? "" : KeychainStore.apiKey(for: .openAI) ?? ""
+        if key.isEmpty, !DictationController.macOSHears {
+            throw WebGizmo.Problem("transcribe runs on this Mac from macOS 26. Before that it needs an OpenAI API key in Settings › Providers")
         }
         let asset = AVURLAsset(url: url)
         let seconds = (try? await asset.load(.duration).seconds) ?? 0
         let folder = FileManager.default.temporaryDirectory.appending(path: "gizmate-transcribe-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
+
+        if key.isEmpty, #available(macOS 26.0, *) {
+            let file = folder.appending(path: "sound.m4a")
+            try await export(asset, to: file, from: 0, length: seconds)
+            let heard: [(start: Double, end: Double, text: String)]
+            do { heard = try await LocalTranscription.transcribe(file, language: language) } catch {
+                throw WebGizmo.Problem("transcribe: \(error.localizedDescription)")
+            }
+            var out: [String: Any] = ["text": heard.map(\.text).joined(separator: " "), "seconds": seconds]
+            if timestamps { out["segments"] = heard.map { ["start": $0.start, "end": $0.end, "text": $0.text] } }
+            return out
+        }
 
         var parts: [(file: URL, offset: Double)] = []
         if seconds.isFinite, seconds > 0, (try? await asset.loadTracks(withMediaType: .audio).isEmpty) == false {
