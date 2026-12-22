@@ -75,6 +75,7 @@ struct ShortcutsPage: View {
                         }
                     }
                     .fixedSize()
+                    .plainTint()
                 }
             }
         }

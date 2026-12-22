@@ -413,5 +413,6 @@ struct RingFolderPanel: View {
             }
         }
         .fixedSize()
+        .plainTint()
     }
 }

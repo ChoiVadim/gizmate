@@ -18,6 +18,12 @@ struct ShortcutButton: View {
     }
 }
 
+extension View {
+    /// A form is tinted with the accent for its switches, and a bordered button takes the same tint: in the front
+    /// window every "Change" turned blue. The accent is for the one primary button (DESIGN.md §2).
+    func plainTint() -> some View { tint(Color?.none) }
+}
+
 /// A macOS push button. Destructive is the system's red, never the primary.
 struct SecondaryButton: View {
     let title: String
@@ -31,6 +37,7 @@ struct SecondaryButton: View {
         }
         .buttonStyle(.bordered)
         .controlSize(.regular)
+        .plainTint()
         .cursor(.pointingHand)
     }
 }

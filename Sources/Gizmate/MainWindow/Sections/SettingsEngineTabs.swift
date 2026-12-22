@@ -132,6 +132,7 @@ private struct JobSection: View {
                     }
                 }
                 .buttonStyle(.bordered)
+                .plainTint()
                 .cursor(.pointingHand)
             }
             LabeledContent("Thinking") {

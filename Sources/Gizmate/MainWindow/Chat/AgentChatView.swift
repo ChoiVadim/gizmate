@@ -954,11 +954,11 @@ private struct ChatSetupHero: View {
                     Button("Install \(chat.agent.title)") { chat.install() }.keyboardShortcut(.defaultAction)
                     Button(showCommand ? "Hide command" : "Show command") { showCommand.toggle() }
                 case .signedOut:
-                    Button("Sign in") { chat.signIn() }.keyboardShortcut(.defaultAction)
+                    Button("Sign In") { chat.signIn() }.keyboardShortcut(.defaultAction)
                 case .signingIn:
                     Button("Cancel") { chat.cancelSignIn() }.keyboardShortcut(.cancelAction)
                 case .failed:
-                    Button("Check again") { chat.check() }.keyboardShortcut(.defaultAction)
+                    Button("Check Again") { chat.check() }.keyboardShortcut(.defaultAction)
                 default:
                     EmptyView()
                 }
@@ -969,7 +969,7 @@ private struct ChatSetupHero: View {
             }
             if [.missing, .signedOut].contains(chat.setup) || failed {
                 let other: CodingAgent = chat.agent == .claude ? .codex : .claude
-                Button("Use \(other.title) instead") { showCommand = false; chat.switchAgent(other) }
+                Button("Use \(other.title) Instead") { showCommand = false; chat.switchAgent(other) }
                     .buttonStyle(.link)
                     .font(.system(size: 12))
                 ToolsReadyNote().padding(.top, 26)
