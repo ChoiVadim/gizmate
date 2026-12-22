@@ -21,7 +21,7 @@ final class GizmateAlertController: NSWindowController, NSWindowDelegate {
     private static let textGap: CGFloat = 10
     private static let minTextWidth: CGFloat = 168
     private static let maxTextWidth: CGFloat = 300
-    private static let titleFont = NSFont.systemFont(ofSize: 14, weight: .semibold)
+    private static let titleFont = NSFont.systemFont(ofSize: 13, weight: .bold)
     private static let messageFont = NSFont.systemFont(ofSize: 12, weight: .regular)
 
     private struct AlertLayout {

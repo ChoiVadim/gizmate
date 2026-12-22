@@ -9,27 +9,12 @@ struct EdgesPage: View {
         let _ = library.revision
         DetailCard {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Edges")
-                            .font(FlowTheme.title(22))
-                            .foregroundStyle(FlowTheme.ink)
-                        Text("Drag a gizmo onto an edge. Each edge holds several, in the order shown.")
-                            .font(.system(size: 13))
-                            .foregroundStyle(FlowTheme.inkSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 12)
+                PageHeader(title: "Edges", subtitle: "Drag a tool onto an edge. Each edge keeps the order shown.") {
                     if let store = library.app?.dockStore {
-                        VStack(alignment: .trailing, spacing: 8) {
-                            DockStylePicker(store: store)
-                            DockDisplaysPicker(store: store)
-                        }
+                        DockDisplaysPicker(store: store)
+                        DockStylePicker(store: store)
                     }
                 }
-                .padding(.horizontal, 28)
-                .padding(.top, 40)
-                .padding(.bottom, 20)
                 EdgesDiagram(library: library, dock: library.app?.dockStore ?? DockStore())
                     .padding(.horizontal, 30)
                     .padding(.bottom, 30)
@@ -251,17 +236,18 @@ private struct EdgesDiagram: View {
     private func centerWell(size: CGSize, highlighted: Bool) -> some View {
         Group {
             if unplaced.isEmpty {
-                Text("Nothing off an edge")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(FlowTheme.inkTertiary.opacity(0.55))
+                Text("Drag a tool here to take it off its edge.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(FlowTheme.inkSecondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                // ponytail: no ScrollView; the middle fits about a dozen tiles.
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.tileWidth, maximum: Self.tileWidth), spacing: 10, alignment: .leading)],
-                          spacing: 10) {
-                    ForEach(unplaced, id: \.id) { tile($0, size: size) }
+                // It scrolls: every tool off an edge is here, and more than a dozen pushed the figure over the title.
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.tileWidth, maximum: Self.tileWidth), spacing: 10)], spacing: 10) {
+                        ForEach(unplaced, id: \.id) { tile($0, size: size) }
+                    }
+                    .background(ScrollerConfigurator())
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
         .padding(14)
@@ -300,9 +286,9 @@ private struct EdgesDiagram: View {
                 dock.setDismissal(pinned ? .autoHide : .pinned, of: id, on: edge)
             } label: {
                 Image(systemName: pinned ? "pin.fill" : "pin.slash")
-                    .font(.system(size: 9))
-                    .foregroundStyle(pinned ? FlowTheme.ink : FlowTheme.inkTertiary.opacity(0.6))
-                    .frame(width: 18, height: 16)
+                    .font(.system(size: 10))
+                    .foregroundStyle(pinned ? FlowTheme.ink : FlowTheme.inkTertiary)
+                    .frame(width: 20, height: 20)
                     .contentShape(Rectangle())
             }
             .plainButton()

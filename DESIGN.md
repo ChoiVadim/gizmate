@@ -45,15 +45,22 @@ The old names (`--ink`, `--card`, `--hairline`, `--danger`...) stay as aliases.
 
 ### Scale
 
-| Level      | Size | Weight         | Line Height | Tracking | Usage                                           |
-| ---------- | ---- | -------------- | ----------- | -------- | ----------------------------------------------- |
-| Page title | 22px | bold           | system      | 0        | Page headings via `FlowTheme.title(22)`         |
-| H2         | 26px | bold           | system      | 0        | Onboarding heading, `FlowTheme.title(26)`       |
-| Card title | 15px | semibold       | system      | 0        | Settings cards and provider groups              |
-| Row title  | 14px | medium         | system      | 0        | Setup rows and model rows                       |
-| Body       | 13px | regular/medium | system      | 0        | Controls, compact explanatory text              |
-| Caption    | 12px | regular        | system      | 0        | Secondary copy and status detail                |
-| Micro      | 11px | semibold       | system      | 0        | Monospaced section labels and progress markers  |
+macOS's own text sizes and nothing between them (Vadim, 2026-12-22). `TypeScaleTests` fails on any other.
+
+| Level         | Size | Weight   | Usage                                                            |
+| ------------- | ---- | -------- | ---------------------------------------------------------------- |
+| Large title   | 26px | bold     | Home's question, onboarding                                      |
+| Page title    | 22px | bold     | A page's name, `FlowTheme.title(22)`                             |
+| Sheet name    | 17px | semibold | A tool's name in its sheet, the wordmark                         |
+| Panel title   | 15px | semibold | A panel over a page                                              |
+| Headline      | 13px | bold     | A section's name                                                 |
+| Body          | 13px | regular  | Rows, buttons, a page's one line                                 |
+| Callout       | 12px | regular  | Tool details in the chat                                         |
+| Subheadline   | 11px | regular  | The line under a row's name, a sidebar group                     |
+| Caption       | 10px | any      | A count in a badge, nothing smaller                              |
+
+The chat's messages and its field, and Ask's, are 14: long answers are read there. Symbols fit their place and take any size.
+Monospaced is for code, a key and a sign-in code; a keyboard shortcut is plain SF, as macOS writes one.
 
 ### Font Stack
 
@@ -67,7 +74,7 @@ The old names (`--ink`, `--card`, `--hairline`, `--danger`...) stay as aliases.
 
 - Main-window copy stays compact; do not use hero-scale type inside settings cards.
 - Use medium and semibold for hierarchy instead of larger sizes.
-- Letter spacing remains `0` unless an existing monospaced label already defines it.
+- No letter spacing and no capitals for a label: a group's name is written as any other words.
 
 ## 4. Spacing & Layout
 
@@ -92,8 +99,12 @@ All spacing maps to the 4px grid.
   settings pages behind it — in one 212pt column. The 34pt header slot is
   shared: the brand mark on the root, a Back row on the settings level, so the
   rows beneath never move when the level changes.
-- Cards are un-nested `SubCard` panels with constrained text and stable row heights.
-- Setup rows use glyph, text stack, spacer, then compact secondary buttons.
+- **Settings are macOS's grouped form** (`SettingsForm`, a `Form` with `.formStyle(.grouped)`), the one System
+  Settings is made of (Vadim, 2026-12-22: the window follows the tools' own rules). Rows, separators, switches,
+  pop-ups, section names and footers are the system's. A row is a `Toggle`, a `Picker` or a `LabeledContent`; its
+  label is a `Text`, then a second `Text` that explains it. Never a card, a divider or a menu of our own there.
+- The form keeps its cards in a centred 704pt column, and the page's title stands over their leading edge.
+- Home, Ring, Edges and Tools are figures and a grid, not forms: `DetailCard` with the same `PageHeader`.
 
 ### Rules
 
@@ -123,23 +134,28 @@ All spacing maps to the 4px grid.
 
 ## 5. Components
 
-### `SubCard`
+### `PageHeader`
 
-- **Structure**: One framed panel with vertical content.
-- **Variants**: Default padding, compact padding, fill-height.
-- **Spacing**: 16-24px internal rhythm.
-- **States**: Static container only.
-- **Accessibility**: Contains real buttons and labels; no fake interactive badges.
-- **Motion**: None.
+- **Structure**: title, one line, and at the end at most a button or two with their words on them
+  ("Restore Defaults", "Add Word"). Never an icon whose name shows only on hover.
+
+### `PanelOverlay`
+
+- **Structure**: a sheet's title and line, the body, and its buttons at the foot: what changes the thing on the
+  left, Cancel and the one accent button on the right. No ✕ where Cancel or Done stands. Esc and a click outside close it.
+- Drawn in the window, not as a sheet of its own: ⌘C and ⌘V in a field reach it through `MainWindow.sendEvent`.
 
 ### `SecondaryButton`
 
-- **Structure**: macOS's own push button (`.buttonStyle(.bordered)`, regular size).
-- **Variants**: Normal and destructive (the `.destructive` role, the system's red).
-- **Spacing**: Minimum width only where repeated rows need alignment.
-- **States**: Hover/press handled by platform button behavior and existing style.
-- **Accessibility**: Visible text labels only.
-- **Motion**: None.
+- **Structure**: macOS's own push button (`.buttonStyle(.bordered)`, regular size). Title Case, and "…" when it
+  asks for more before it acts.
+- **Variants**: Normal and destructive (the `.destructive` role).
+- Shown only when there is something to do: a permission already given is the word "Allowed" and a "…" menu.
+
+### `ShortcutButton`
+
+- **Structure**: the shortcut itself is the button, a press records a new one; ✕ before it clears a tool's.
+  Shortcuts lists only tools that have one, and "Add Shortcut" holds the rest: fifty rows of "None" said nothing.
 
 ### `SourceRow` and `MoreMenu`
 
@@ -150,8 +166,8 @@ All spacing maps to the 4px grid.
   "Not signed in", "No key", "Checking…"), then what it gives ("4 models", "1 free model") or the one
   fact that decides whether to use it, then its backup role ("Backup", "Not a backup", "Picked by hand").
   It must be true: a check still running says "Checking…" and offers no button.
-- **Button**: only when something needs doing (Sign in, Install, Add key, Cancel while a sign-in waits,
-  Change key after "Key rejected"). Everything else lives in the "…" menu.
+- **Button**: only when something needs doing (Sign In…, Install…, Add Key…, Cancel while a sign-in waits,
+  Change Key… after "Key rejected"). Everything else lives in the "…" menu.
 - **`MoreMenu`**: borderless, no indicator, a 28×22 target, a pointer cursor, named "<row>, more" for
   VoiceOver; Sign Out and Remove are `.destructive`.
 - **Connecting treg or Composio** is one button, Sign in, and a small window that floats beside the
@@ -344,7 +360,7 @@ Mixed, but constrained: real `NSVisualEffectView` glass at the window layer, tra
 | --------------- | --------------------------------------- | ----------------------- |
 | Sidebar         | `NSVisualEffectView.Material.sidebar`   | Behind the sidebar      |
 | Content         | `FlowTheme.pane` (black 28% dark, 4% light) + 8% hairline over the glass, 16pt corners, 10pt inset | The page beside it (`DetailCard`): darker than the sidebar, so the sidebar reads lighter |
-| Group           | `tertiarySystemFill`, 10pt corners      | `SubCard`, a group of rows |
+| Group           | the grouped form's own                  | `SettingsForm`, a group of rows |
 | Hairline        | `separatorColor`                        | Separators              |
 
 ### Rules
@@ -417,7 +433,7 @@ the page. Content wider than its panel is a layout bug, never a scroll.
   selected, or it is armed to destroy something. A row of chips each in its own
   painted capsule is six pills competing with the content while saying nothing
   the labels don't — and the same disc drawn filled whether or not it is
-  hovered is a permanent grey circle. `ResetDiscButton` and `RowIconButton`
+  hovered is a permanent grey circle. `RowIconButton`
   follow this.
 
 ## 10. Panels that touch the bezel

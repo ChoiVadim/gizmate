@@ -71,17 +71,12 @@ struct SidebarView: View {
         }
     }
 
-    /// The same small-caps treatment `TagEditorRow` gives its heading, so a
-    /// label reads as a label and never as a row you could press. Row ink
-    /// dimmed rather than `inkTertiary`: the sidebar sits on the window's
-    /// vibrancy material, not the dark card, and 0.55 white vanished into it.
+    /// A section's name as macOS's sidebars write it: small, quiet, in its own case.
     private func groupLabel(_ title: String) -> some View {
         Text(title)
             .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(Color(white: 0.82).opacity(0.75))
-            .textCase(.uppercase)
-            .kerning(0.6)
-            .padding(.horizontal, 10)
+            .foregroundStyle(FlowTheme.inkSecondary)
+            .padding(.horizontal, 8)
             .padding(.top, 14)
             .padding(.bottom, 4)
     }
@@ -101,11 +96,11 @@ struct SidebarView: View {
             if bridge.updateAvailable {
                 Button(action: { bridge.installUpdate() }) {
                     Image(systemName: "arrow.down.circle.fill")
-                        .font(.system(size: 18))
+                        .font(.system(size: 17))
                         .foregroundStyle(FlowTheme.accent)
                 }
                 .plainButton()
-                .help("Update available - click to install")
+                .help("Install the update")
             }
         }
         .frame(height: 34)
@@ -178,10 +173,11 @@ struct NavRow: View {
                     .foregroundStyle(isSelected ? Color.white : FlowTheme.ink)
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, 5)
             .padding(.horizontal, 8)
+            // One height whatever the symbol's own: they differ by a few points, and the rows showed it.
+            .frame(height: 28)
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(isSelected ? FlowTheme.selected : Color.clear)
             )
             .contentShape(Rectangle())

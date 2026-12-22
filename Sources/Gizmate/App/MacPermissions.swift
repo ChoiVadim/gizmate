@@ -43,15 +43,15 @@ enum MacPermission: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .accessibility: return "Reads the text you select in any app and puts a result back in its place."
-        case .screenRecording: return "For gizmos that take a screenshot or record system audio. Only what you capture."
+        case .screenRecording: return "For tools that take a screenshot or record system audio. Only what you capture."
         case .microphone: return "Dictation, Live and voice notes."
-        case .camera: return "Gizmos that take a photo or show the camera."
-        case .fullDiskAccess: return "Gizmos that read files other apps keep private, like Mail or Safari history."
-        case .automation: return "Gizmos that control other apps with AppleScript. macOS asks once per app."
-        case .calendars: return "Gizmos that read or add events."
-        case .reminders: return "Gizmos that read or add reminders."
-        case .contacts: return "Gizmos that look up people."
-        case .notifications: return "Gizmos that tell you when something finished."
+        case .camera: return "Tools that take a photo or show the camera."
+        case .fullDiskAccess: return "Tools that read files other apps keep private, like Mail or Safari history."
+        case .automation: return "Tools that control other apps with AppleScript. macOS asks once per app."
+        case .calendars: return "Tools that read or add events."
+        case .reminders: return "Tools that read or add reminders."
+        case .contacts: return "Tools that look up people."
+        case .notifications: return "Tools that tell you when something finished."
         }
     }
 

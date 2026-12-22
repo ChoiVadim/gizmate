@@ -76,7 +76,7 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
         case .permissions: return "Permissions"
         case .style: return "Style"
         case .languages: return "Languages"
-        case .aboutYou: return "About you"
+        case .aboutYou: return "About You"
         case .dictionary: return "Dictionary"
         case .snippets: return "Snippets"
         case .help: return "Help"

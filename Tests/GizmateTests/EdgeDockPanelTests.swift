@@ -52,7 +52,8 @@ final class EdgeDockPanelTests: XCTestCase {
         monitor.fire()
         monitor.fire()
         XCTAssertEqual(delivered, 1)
-        try await Task.sleep(nanoseconds: 100_000_000)
+        // For the move itself, not a fixed 100 ms: a busy Mac fires the timer later than that.
+        for _ in 0..<100 where delivered < 2 { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(delivered, 2, "A cursor stopping at the edge must still be detected")
         monitor.stop()
     }

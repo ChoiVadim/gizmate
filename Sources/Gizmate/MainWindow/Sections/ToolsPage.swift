@@ -42,13 +42,12 @@ struct ToolsPage: View {
     var body: some View {
         let _ = library.revision
         let gizmos = shown
-        DetailContainer(
-            "Tools",
-            subtitle: "Everything your agent made, and the ones Gizmate ships.",
-            accessory: SecondaryButton(title: "Show in Finder") { NSWorkspace.shared.open(library.root) }
-        ) {
+        ScrollingPage(title: "Tools", subtitle: "The ones Gizmate ships, and the ones your agent made.") {
+            SecondaryButton(title: "Show in Finder") { NSWorkspace.shared.open(library.root) }
+        } content: {
             HStack(spacing: 12) {
                 SearchField(text: $query).frame(maxWidth: 260)
+                Spacer(minLength: 0)
                 PillPicker(options: Kind.allCases, selection: $kind) { $0.rawValue }
             }
             let waiting = library.gizmos.values.filter { WebGizmoLibrary.hasUpdate($0.folder) }.map(\.name).sorted()
@@ -157,21 +156,21 @@ private struct ToolCard: View {
                     ToolIcon(gizmo: gizmo, size: 15)
                         .foregroundStyle(on ? FlowTheme.ink : FlowTheme.inkTertiary)
                     Text(gizmo.name)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(on ? FlowTheme.ink : FlowTheme.inkSecondary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     let waiting = WebGizmoLibrary.hasUpdate(gizmo.folder)
                     Text(waiting ? "New version" : on ? (places.isEmpty ? "Not placed" : places.joined(separator: " · ")) : "Off")
                         .font(.system(size: 11))
-                        .foregroundStyle(waiting ? FlowTheme.accent : FlowTheme.inkTertiary)
+                        .foregroundStyle(waiting ? FlowTheme.accent : FlowTheme.inkSecondary)
                         .lineLimit(1)
                 }
                 .padding(.horizontal, 10)
                 .padding(.top, 9)
                 // Two lines kept for every card, so a row's cards end level.
                 Text(gizmo.summary)
-                    .font(.system(size: 12))
+                    .font(.system(size: 11))
                     .foregroundStyle(FlowTheme.inkSecondary)
                     .lineLimit(2, reservesSpace: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -302,12 +301,17 @@ enum PreviewCache {
 
 struct SearchField: View {
     @Binding var text: String
+    /// Ready to type in the moment it shows, for a panel opened to pick something.
+    var takesFocus = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(FlowTheme.inkTertiary)
             TextField("Search", text: $text)
                 .textFieldStyle(.plain)
+                .focused($focused)
+                .onAppear { if takesFocus { focused = true } }
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(FlowTheme.inkTertiary)
@@ -319,7 +323,7 @@ struct SearchField: View {
         .font(.system(size: 13))
         .padding(.horizontal, 8)
         .frame(height: 28)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(FlowTheme.card))
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(FlowTheme.card))
     }
 }
 
@@ -328,7 +332,7 @@ struct SearchField: View {
 /// One tool: its picture, where it lives, its switch and key, and what can be
 /// done with it. Read by id from the library, so a save or a layout change
 /// shows here at once.
-private struct ToolSheet: View {
+struct ToolSheet: View {
     let id: String
     let close: () -> Void
     @ObservedObject private var library = WebGizmos.shared
@@ -356,9 +360,8 @@ private struct ToolSheet: View {
                 }
                 Spacer()
                 // Seen, and Esc on it: the hidden zero-size Esc button alone left the sheet with no way out.
-                RowIconButton(symbol: "xmark", action: close)
+                RowIconButton(symbol: "xmark", help: "Close", action: close)
                     .keyboardShortcut(.cancelAction)
-                    .help("Close")
             }
             if !gizmo.summary.isEmpty {
                 Text(gizmo.summary)
@@ -366,54 +369,50 @@ private struct ToolSheet: View {
                     .foregroundStyle(FlowTheme.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if WebGizmoLibrary.hasUpdate(gizmo.folder) {
-                SubCard {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("New version").font(.system(size: 13, weight: .medium)).foregroundStyle(FlowTheme.ink)
-                        Text("Gizmate updated this tool, and it was changed here too. Update keeps your version in .gizmate/mine.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(FlowTheme.inkSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        HStack(spacing: 8) {
-                            SecondaryButton(title: "Keep Mine") { WebGizmoLibrary.keepMine(gizmo.folder) }
-                            SecondaryButton(title: "Merge with Agent") { merge(gizmo) }
-                            Spacer()
-                            SecondaryButton(title: "Update") { WebGizmoLibrary.takeUpdate(gizmo.folder) }
-                        }
-                    }
-                }
-            }
             ToolPreview(gizmo: gizmo, pixels: CGSize(width: 1200, height: 440))
                 .frame(height: 220)
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-            SubCard {
-                VStack(spacing: 12) {
-                    SettingRow(on ? "On" : "Off", subtitle: on
-                               ? (places.isEmpty ? "Not placed anywhere yet" : places.joined(separator: " · "))
-                               : "Not on the ring or an edge, and not running. It stays in ~/Gizmos.") {
-                        Toggle("", isOn: Binding(get: { on }, set: { switchOn(gizmo, $0) }))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                    }
-                    Divider()
-                    SettingRow("Shortcut") {
-                        HStack(spacing: 8) {
-                            if let key = bridge.settings.gizmoShortcuts[gizmo.id] {
-                                KeyCap(text: key.displayString)
-                                SecondaryButton(title: "Clear") { bridge.perform(.clearGizmoShortcut(gizmo.id)) }
-                            }
-                            SecondaryButton(title: bridge.settings.gizmoShortcuts[gizmo.id] == nil ? "Set" : "Change") {
-                                bridge.perform(.recordGizmoShortcut(gizmo.id))
-                            }
+            Form {
+                if WebGizmoLibrary.hasUpdate(gizmo.folder) {
+                    Section {
+                        LabeledContent {
+                            SecondaryButton(title: "Update") { WebGizmoLibrary.takeUpdate(gizmo.folder) }
+                        } label: {
+                            Text("New version")
+                            Text("You changed this tool too. Update keeps yours in .gizmate/mine.")
+                        }
+                        LabeledContent("Or") {
+                            SecondaryButton(title: "Keep Mine") { WebGizmoLibrary.keepMine(gizmo.folder) }
+                            SecondaryButton(title: "Merge with Agent") { merge(gizmo) }
                         }
                     }
                 }
+                Section {
+                    Toggle(isOn: Binding(get: { on }, set: { switchOn(gizmo, $0) })) {
+                        Text("Use this tool")
+                        Text(on ? (places.isEmpty ? "Not on the ring or an edge yet." : "On: \(places.joined(separator: ", ")).")
+                             : "Off the ring and every edge, and not running.")
+                    }
+                    LabeledContent("Shortcut") {
+                        ShortcutButton(key: bridge.settings.gizmoShortcuts[gizmo.id]?.displayString,
+                                       record: { bridge.perform(.recordGizmoShortcut(gizmo.id)) },
+                                       clear: { bridge.perform(.clearGizmoShortcut(gizmo.id)) })
+                    }
+                }
             }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .scrollDisabled(true)
+            .fixedSize(horizontal: false, vertical: true)
+            // The form's own margin, given back: its box lines up with the picture above it.
+            .padding(.horizontal, -20)
+            .padding(.vertical, -12)
+            .tint(FlowTheme.accent)
 
             HStack(spacing: 8) {
-                SecondaryButton(title: "Delete", destructive: true) { delete(gizmo) }
+                SecondaryButton(title: "Delete…", destructive: true) { delete(gizmo) }
                 Spacer()
                 SecondaryButton(title: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([gizmo.folder]) }
                 SecondaryButton(title: "Edit with Agent") { edit(gizmo) }

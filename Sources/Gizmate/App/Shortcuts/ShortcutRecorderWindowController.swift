@@ -12,7 +12,7 @@ final class ShortcutRecorderWindowController: NSWindowController, NSWindowDelega
     private static let iconSize = NSSize(width: 42, height: 34)
     private static let textGap: CGFloat = 10
     private static let cardSize = NSSize(width: 450, height: 176)
-    private static let titleFont = NSFont.systemFont(ofSize: 14, weight: .semibold)
+    private static let titleFont = NSFont.systemFont(ofSize: 13, weight: .bold)
     private static let messageFont = NSFont.systemFont(ofSize: 12, weight: .regular)
 
     /// What the key is for, as shown in the panel's message — an action's
@@ -417,7 +417,7 @@ private final class ShortcutCaptureFieldView: NSView {
                 label.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
                 label.stringValue = "Click here to set a shortcut"
             } else {
-                label.font = NSFont.monospacedSystemFont(ofSize: 15, weight: .regular)
+                label.font = NSFont.systemFont(ofSize: 15, weight: .regular)
                 label.stringValue = idleDisplayText
             }
             label.textColor = .secondaryLabelColor
@@ -430,7 +430,7 @@ private final class ShortcutCaptureFieldView: NSView {
             setBorderColor(NSColor.controlAccentColor.withAlphaComponent(0.85))
 
         case .captured:
-            label.font = NSFont.monospacedSystemFont(ofSize: 17, weight: .semibold)
+            label.font = NSFont.systemFont(ofSize: 17, weight: .semibold)
             label.stringValue = capturedDisplayText
             label.textColor = .labelColor
             setBorderColor(NSColor.controlAccentColor.withAlphaComponent(0.85))

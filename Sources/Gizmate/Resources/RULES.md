@@ -29,7 +29,7 @@ in CLAUDE.md.
   it gives ("Signed in · 4 models · Backup", "Not a backup", "Picked by hand")
   in one set of words ("Signed in", "Key saved", "Installed", "Checking…" while
   a check runs, never a guess), shows a button only when something needs doing
-  (Sign in, Install, Add key, Cancel while a sign-in waits on the browser) and
+  (Sign In…, Install…, Add Key…, Cancel while a sign-in waits on the browser) and
   keeps Test, Sign Out and Change Key in its "…" menu. Test says which model
   answered and how fast, never the reply. Ollama on this Mac lists its three
   setup steps until it is ready. Connecting keeps the person on the page
@@ -112,6 +112,8 @@ in CLAUDE.md.
 - A field for a message, a question or a follow-up is the kit's `.input-bar`:
   its icons inside the capsule, the send disc at its end, never buttons beside
   it (DESIGN.md 20; 2026-12-17).
+- Gizmate's own window keeps these rules too: macOS's text sizes only, its own
+  controls, no fifty rows where a menu does (2026-12-22).
 - One look everywhere. A panel with sections uses the kit's `.rail` and the
   darker area after it, never a rail of its own (DESIGN.md 19; 2026-12-15).
 - That area runs to the glass with no inset, as ChatGPT's window, and only its

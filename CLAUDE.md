@@ -48,8 +48,9 @@ are gone, and nothing should be built that brings them back.
   extra's menu are the reference). Gizmos are built from the kit in
   `WebGizmoAssets.css` (AppKit's Dark Mode values, the person's accent passed in
   as `--accent`), and `~/Gizmos/DESIGN.md` (`WebGizmoAssets.design`) is the guide
-  an agent builds from. The main window follows System Settings through
-  `FlowTheme`'s AppKit colours and native controls. DESIGN.md §1-§3 say why.
+  an agent builds from. The main window follows System Settings: its
+  settings are macOS's grouped form (`SettingsForm`), in `FlowTheme`'s AppKit colours. `mkdir /tmp/gizmate-pages` on
+  the Mac that runs the tests makes `MainWindowPagesTests` draw every page there as a PNG. DESIGN.md §1-§3 say why.
 - **Every remark Vadim makes goes into `Sources/Gizmate/Resources/RULES.md`, the
   same turn** (asked 2026-12-15). A correction or a decision about how a gizmo
   looks, behaves or is worded becomes one dated line in the section it belongs

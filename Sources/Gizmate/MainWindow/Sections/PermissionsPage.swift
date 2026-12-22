@@ -8,40 +8,42 @@ struct PermissionsPage: View {
     private let poll = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        DetailContainer("Permissions",
-                        subtitle: "What Gizmate and your gizmos can reach on this Mac. Nothing is asked for until you press a button here or a gizmo needs it.") {
-            SubCard {
-                VStack(spacing: 16) {
-                    ForEach(Array(MacPermission.allCases.enumerated()), id: \.element) { index, permission in
-                        if index > 0 { Divider().background(FlowTheme.hairline) }
-                        row(permission)
-                    }
-                }
+        SettingsForm(title: "Permissions", subtitle: "What Gizmate and your tools can reach. Nothing is asked for until a tool needs it.") {
+            Section {
+                ForEach(MacPermission.allCases) { row($0) }
             }
         }
         .task { await refresh() }
         .onReceive(poll) { _ in Task { await refresh() } }
     }
 
+    /// Allowed needs nothing more, so it is a word and its "…"; anything else has the one button that gets it.
     private func row(_ permission: MacPermission) -> some View {
         let status = statuses[permission] ?? .unknown
-        return HStack(alignment: .center, spacing: 12) {
+        return HStack(spacing: 10) {
             Image(systemName: permission.symbol)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(FlowTheme.inkSecondary)
+                .font(.system(size: 15))
+                .foregroundStyle(FlowTheme.accent)
                 .frame(width: 22)
-            SettingRow(permission.title, subtitle: permission.detail) {
-                HStack(spacing: 10) {
-                    StatusChip(status: status)
-                    SecondaryButton(title: buttonTitle(permission, status), minWidth: 112) {
-                        Task {
-                            if status == .notRequested || permission == .automation && status == .unknown {
-                                await permission.request()
-                            } else {
-                                permission.openSettings()
-                            }
-                            await refresh()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(permission.title)
+                Text(permission.detail).font(.system(size: 11)).foregroundStyle(FlowTheme.inkSecondary)
+            }
+            Spacer(minLength: 12)
+            if status == .granted {
+                Text("Allowed").foregroundStyle(FlowTheme.inkSecondary)
+                MoreMenu(title: permission.title) {
+                    Button("Open System Settings…") { permission.openSettings() }
+                }
+            } else {
+                SecondaryButton(title: buttonTitle(permission, status)) {
+                    Task {
+                        if status == .notRequested || permission == .automation && status == .unknown {
+                            await permission.request()
+                        } else {
+                            permission.openSettings()
                         }
+                        await refresh()
                     }
                 }
             }
@@ -50,10 +52,9 @@ struct PermissionsPage: View {
 
     private func buttonTitle(_ permission: MacPermission, _ status: MacPermission.Status) -> String {
         switch status {
-        case .granted: return "Open Settings"
-        case .notRequested: return "Allow"
-        case .unknown where permission == .automation: return "Allow"
-        default: return permission.guide == nil ? "Open Settings" : "Allow"
+        case .notRequested: return "Allow…"
+        case .unknown where permission == .automation: return "Allow…"
+        default: return permission.guide == nil ? "Open System Settings…" : "Allow…"
         }
     }
 
@@ -61,36 +62,5 @@ struct PermissionsPage: View {
         var next: [MacPermission: MacPermission.Status] = [:]
         for permission in MacPermission.allCases { next[permission] = await permission.status() }
         if next != statuses { statuses = next }
-    }
-}
-
-private struct StatusChip: View {
-    let status: MacPermission.Status
-
-    var body: some View {
-        Text(label)
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(color.opacity(0.14)))
-            .fixedSize()
-    }
-
-    private var label: String {
-        switch status {
-        case .granted: return "Allowed"
-        case .denied: return "Off"
-        case .notRequested: return "Not asked"
-        case .unknown: return "Unknown"
-        }
-    }
-
-    private var color: Color {
-        switch status {
-        case .granted: return Color(nsColor: .systemGreen)
-        case .denied: return Color(nsColor: .systemOrange)
-        case .notRequested, .unknown: return FlowTheme.inkSecondary
-        }
     }
 }

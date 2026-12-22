@@ -10,7 +10,7 @@ import SwiftUI
 
 enum SourceState { case ready, off, busy, problem }
 
-/// Status mark at the start of a row, the same one the Connections card draws.
+/// Status mark at the start of a row, the same one Connections draws.
 struct SourceGlyph: View {
     let state: SourceState
 
@@ -43,8 +43,8 @@ struct SourceRow<Trailing: View, Below: View>: View {
             HStack(spacing: 12) {
                 SourceGlyph(state: state)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(FlowTheme.ink)
-                    Text(status).font(.system(size: 12))
+                    Text(title).font(.system(size: 13)).foregroundStyle(FlowTheme.ink)
+                    Text(status).font(.system(size: 11))
                         .foregroundStyle(state == .problem ? FlowTheme.danger : FlowTheme.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -70,11 +70,12 @@ struct MoreMenu<Content: View>: View {
 
     var body: some View {
         Menu(content: content) {
-            Image(systemName: "ellipsis.circle").font(.system(size: 16)).foregroundStyle(FlowTheme.inkSecondary)
+            Image(systemName: "ellipsis.circle").font(.system(size: 15)).foregroundStyle(FlowTheme.inkSecondary)
                 .frame(width: 28, height: 22).contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
+        .tint(FlowTheme.inkSecondary)
         .fixedSize()
         .cursor(.pointingHand)
         .help("More for \(title)")
@@ -126,9 +127,9 @@ struct ProviderRow: View {
         SourceRow(state: state(connected), title: provider.displayName, status: status(connected)) {
             if cli.working[provider] != nil {
                 // A sign-in waits on the browser; a closed tab would otherwise leave it waiting for good.
-                SecondaryButton(title: "Cancel", minWidth: 76) { cli.cancel(provider) }
+                SecondaryButton(title: "Cancel") { cli.cancel(provider) }
             } else if let fix = fix(connected) {
-                SecondaryButton(title: fix, minWidth: 96) { trial = nil; bridge.perform(.signInCloud(provider)) }
+                SecondaryButton(title: fix) { trial = nil; bridge.perform(.signInCloud(provider)) }
             }
             if connected, cli.working[provider] == nil { menu }
         }
@@ -177,13 +178,13 @@ struct ProviderRow: View {
     private func fix(_ connected: Bool) -> String? {
         if !connected, checking { return nil }
         // OpenCode's free models have no account: installing is all there is.
-        if !connected, provider == .openCode { return "Install" }
+        if !connected, provider == .openCode { return "Install…" }
         if !connected {
-            if provider.runsThroughCLI { return cli.state(provider) == .notInstalled ? "Install" : "Sign in" }
-            return provider.usesOAuth ? "Sign in" : "Add key"
+            if provider.runsThroughCLI { return cli.state(provider) == .notInstalled ? "Install…" : "Sign In…" }
+            return provider.usesOAuth ? "Sign In…" : "Add Key…"
         }
         guard mark?.reason == .signIn else { return nil }
-        return provider.usesOAuth ? "Sign in" : "Change key"
+        return provider.usesOAuth ? "Sign In…" : "Change Key…"
     }
 
     private var menu: some View {
@@ -260,7 +261,7 @@ struct OllamaLocalRow: View {
             default: ("Running, no model yet", "Open Ollama", .launchOllama)
             }
             SourceRow(state: .off, title: "Ollama on this Mac", status: "Step \(step) of 3 · \(status)") {
-                SecondaryButton(title: button, minWidth: 96) { bridge.perform(action) }
+                SecondaryButton(title: button) { bridge.perform(action) }
             } below: {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(["Install Ollama", "Start Ollama", "Download a model in the Ollama app"].enumerated()), id: \.offset) { index, name in
@@ -268,8 +269,8 @@ struct OllamaLocalRow: View {
                             Image(systemName: index + 1 < step ? "checkmark.circle.fill" : "circle")
                                 .font(.system(size: 11))
                                 .foregroundStyle(index + 1 < step ? FlowTheme.accent : FlowTheme.inkTertiary)
-                            Text(name).font(.system(size: 12))
-                                .foregroundStyle(index + 1 == step ? FlowTheme.ink : FlowTheme.inkTertiary)
+                            Text(name).font(.system(size: 11))
+                                .foregroundStyle(index + 1 == step ? FlowTheme.ink : FlowTheme.inkSecondary)
                         }
                     }
                 }
@@ -299,7 +300,7 @@ struct OllamaCloudRow: View {
             }
         case (.ok, .needsAction), (.ok, .failed):
             SourceRow(state: .off, title: "Ollama Cloud", status: "Not signed in · Free Ollama account") {
-                SecondaryButton(title: "Sign in", minWidth: 96) { bridge.perform(.openOllamaSignIn) }
+                SecondaryButton(title: "Sign In…") { bridge.perform(.openOllamaSignIn) }
             }
         case (.ok, _), (.unknown, _), (.checking, _):
             SourceRow(state: .busy, title: "Ollama Cloud", status: "Checking…") { EmptyView() }

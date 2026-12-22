@@ -1,63 +1,34 @@
 import AppKit
 import SwiftUI
 
-struct StyleCard: View {
+/// One kind of writing: its style, how that reads, and the apps it is used in.
+struct StyleSection: View {
     @EnvironmentObject var bridge: GizmateSettingsBridge
     let category: AppCategory
     @Binding var selection: WritingStyle
 
     var body: some View {
-        SubCard {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(category.displayName)
-                        .font(FlowTheme.title(15, weight: .semibold))
-                        .foregroundStyle(FlowTheme.ink)
-                    Spacer()
-                    PillPicker(options: WritingStyle.allCases, selection: $selection, label: { $0.displayName })
-                }
-
-                Divider().background(FlowTheme.hairline)
-
-                // Left: how messages read in this style. Right: where it applies.
-                HStack(alignment: .top, spacing: 22) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        fieldLabel("Preview")
-                        ChatBubble(text: sample(for: selection))
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    Rectangle()
-                        .fill(FlowTheme.hairline)
-                        .frame(width: 1)
-
-                    if category == .other {
-                        // "Other" is the catch-all every unmatched app/site falls
-                        // into, so there's nothing to assign — explain instead.
-                        VStack(alignment: .leading, spacing: 10) {
-                            fieldLabel("Scope")
-                            Text("Apps and sites that don't match the categories above land here automatically - nothing to assign.")
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(FlowTheme.inkTertiary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        VStack(alignment: .leading, spacing: 10) {
-                            fieldLabel("Apps")
-                            AppIconStrip(category: category, apps: bridge.settings.apps(for: category))
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+        Section {
+            LabeledContent {
+                PillPicker(options: WritingStyle.allCases, selection: $selection, label: { $0.displayName })
+            } label: {
+                Text("Style")
+                Text("“\(sample(for: selection))”")
+            }
+            if category != .other {
+                HStack(spacing: 16) {
+                    Text("Apps")
+                    AppIconStrip(category: category, apps: bridge.settings.apps(for: category))
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
+        } header: {
+            Text(category.displayName)
+        } footer: {
+            if category == .other {
+                Text("Every app and site that is not in a group above.").font(.system(size: 11)).foregroundStyle(FlowTheme.inkSecondary)
+            }
         }
-    }
-
-    private func fieldLabel(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(FlowTheme.inkSecondary)
     }
 
     /// Preview text per category × style, so each card reads in its own context
@@ -249,35 +220,5 @@ struct PlainTextEditor: NSViewRepresentable {
             guard deferred else { return parent.measuredHeight.wrappedValue = height }
             DispatchQueue.main.async { [parent] in parent.measuredHeight.wrappedValue = height }
         }
-    }
-}
-
-private struct ChatBubble: View {
-    let text: String
-    /// Accent-tinted bubble for the "Gizmate's rewrite" side of the preview.
-    var accent: Bool = false
-    /// Right-aligned (outgoing) bubble — the "tail" corner flattens bottom-right.
-    var trailing: Bool = false
-
-    private var shape: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(
-            topLeadingRadius: 15,
-            bottomLeadingRadius: trailing ? 15 : 4,
-            bottomTrailingRadius: trailing ? 4 : 15,
-            topTrailingRadius: 15,
-            style: .continuous
-        )
-    }
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 13.5))
-            .foregroundStyle(FlowTheme.ink)
-            .padding(.vertical, 10)
-            .padding(.horizontal, 14)
-            .frame(maxWidth: 320, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .background(shape.fill(accent ? FlowTheme.accent.opacity(0.30) : Color.white.opacity(0.09)))
-            .overlay(shape.strokeBorder(accent ? FlowTheme.accent.opacity(0.35) : FlowTheme.hairline, lineWidth: 1))
     }
 }

@@ -324,7 +324,7 @@ struct MCPConnectView: View {
             }
             .foregroundStyle(.white)
             .frame(width: 20, height: 20)
-            Text(text).font(.system(size: 12.5))
+            Text(text).font(.system(size: 13))
                 .foregroundStyle(Color.white.opacity(now ? 0.95 : 0.6))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 2)

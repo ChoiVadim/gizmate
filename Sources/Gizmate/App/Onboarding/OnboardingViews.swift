@@ -37,7 +37,7 @@ struct OnboardingRootView: View {
     private var leftColumn: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(model.stageText)
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(OnboardingPalette.mint)
                 .frame(height: 16)
 
@@ -297,7 +297,7 @@ private struct PermissionPreviewPanel: View {
     private func stepCaption(_ number: Int, _ text: String) -> some View {
         HStack(spacing: 8) {
             Text("\(number)")
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 18, height: 18)
                 .background(
@@ -319,7 +319,7 @@ private struct FauxSystemDialog: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(active == .screenRecording ? "Screen Recording" : "Accessibility")
-                .font(.system(size: 11.5, weight: .bold))
+                .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(Color.white.opacity(0.42))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 18)
@@ -335,11 +335,11 @@ private struct FauxSystemDialog: View {
                     Text(active == .accessibility
                         ? "\u{201C}Gizmate\u{201D} would like to control this computer"
                         : "\u{201C}Gizmate\u{201D} would like to record this computer's screen and audio.")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Color.white.opacity(0.93))
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Grant access to this application in Privacy & Security settings, located in System Settings.")
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 12))
                         .foregroundStyle(Color.white.opacity(0.78))
                         .fixedSize(horizontal: false, vertical: true)
 
@@ -435,7 +435,7 @@ private struct FauxSettingsRow: View {
                 )
 
             Text(name)
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Color.white.opacity(highlighted ? 0.92 : 0.84))
 
             Spacer()

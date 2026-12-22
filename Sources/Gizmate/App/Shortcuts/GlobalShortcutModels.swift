@@ -49,9 +49,9 @@ enum GlobalShortcutAction: String, CaseIterable {
         switch self {
         case .translateSelection: return "Rewrite"
         case .screenshotArea: return "Capture"
-        case .toggleInvisibility: return "Toggle invisibility mode"
+        case .toggleInvisibility: return "Hide from screen recording"
         case .askGizmate: return "Ask"
-        case .toggleWritingLanguage: return "Toggle writing language"
+        case .toggleWritingLanguage: return "Switch writing language"
         case .liveTranslation: return "Live"
         case .quickMenu: return "Open the ring"
         case .explainSelection: return "Explain"

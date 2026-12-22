@@ -52,6 +52,14 @@ final class WebGizmos: ObservableObject {
         batched { ids.filter { !$0.hasPrefix(".") && !$0.contains(".") }.forEach { reload($0, launching: true) } }
     }
 
+    /// The gizmos and the layout as they are on disk, running none of them: enough to draw the window's pages.
+    func readOnly() {
+        loadLayout()
+        for id in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] where !id.contains(".") {
+            gizmos[id] = try? WebGizmo.load(id: id, folder: root.appending(path: id, directoryHint: .isDirectory))
+        }
+    }
+
     // MARK: - Where they live
 
     func dockItems(on edge: DockEdge) -> [DockItem] {

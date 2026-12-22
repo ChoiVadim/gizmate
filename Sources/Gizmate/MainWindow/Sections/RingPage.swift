@@ -7,6 +7,7 @@ import SwiftUI
 /// agent edits too, and the page redraws on every change to it, whoever made it.
 struct RingPage: View {
     @ObservedObject private var library = WebGizmos.shared
+    @EnvironmentObject private var bridge: GizmateSettingsBridge
     @State private var sheet: Sheet?
 
     private enum Sheet: Equatable { case slot(Int), folder(Int), fanPlace(Int) }
@@ -45,30 +46,16 @@ struct RingPage: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Ring")
-                    .font(FlowTheme.title(22))
-                    .foregroundStyle(FlowTheme.ink)
-                Text("Press ⌃⌥O or middle-click anywhere to open it. Click a slot here to change it, drag a button to move it.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(FlowTheme.inkSecondary)
-            }
-            Spacer(minLength: 12)
-            ResetDiscButton(accessibilityTitle: "Reset ring to defaults", action: reset)
-                .padding(.top, 6)
+        let key = bridge.settings.shortcut(for: .quickMenu).displayString
+        let opener = key == "Mouse 3" ? "A middle click" : key
+        return PageHeader(title: "Ring", subtitle: "\(opener) opens it anywhere. Click a slot to change it, drag a button to move it.") {
+            SecondaryButton(title: "Restore Defaults", action: reset)
         }
-        .padding(.horizontal, 28)
-        .padding(.top, 40)
-        .padding(.bottom, 20)
     }
 
     @ViewBuilder
     private func overlay(_ sheet: Sheet) -> some View {
-        ZStack {
-            Color.black.opacity(0.45)
-                .ignoresSafeArea()
-                .onTapGesture { self.sheet = nil }
+        Group {
             switch sheet {
             case .slot(let index):
                 RingPickerPanel(current: slots[index], gizmos: ringGizmos, onRing: library.layout.ringIDs, onClose: { self.sheet = nil }) { entry in
@@ -97,7 +84,6 @@ struct RingPage: View {
                 }
             }
         }
-        .onExitCommand { self.sheet = nil }
     }
 
     private func set(_ index: Int, _ entry: WebGizmoLayout.RingEntry) {
@@ -121,7 +107,7 @@ struct RingPage: View {
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = "Remove “\(name)”?"
-            alert.informativeText = "The gizmos in it leave the ring. They stay in ~/Gizmos, and any slot can take them back."
+            alert.informativeText = "Its tools leave the ring. They stay in ~/Gizmos, and any slot can take them back."
             alert.addButton(withTitle: "Remove")
             alert.addButton(withTitle: "Cancel")
             NSApp.activate(ignoringOtherApps: true)

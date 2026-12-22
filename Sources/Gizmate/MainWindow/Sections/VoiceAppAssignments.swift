@@ -1,109 +1,67 @@
 import AppKit
 import SwiftUI
 
-/// Horizontal strip of circular app icons for a Style category, with a trailing
-/// "+" to assign any installed app. Every icon can be removed (built-ins are
-/// suppressed, user-added ones deleted) via its ✕ overlay.
+/// The apps a style is used in, as their icons, and a "+" to add any installed one.
+/// Every icon can be removed (built-ins are suppressed, added ones deleted) with the ✕ it shows when pointed at.
 struct AppIconStrip: View {
     @EnvironmentObject var bridge: GizmateSettingsBridge
     let category: AppCategory
     let apps: [AppRef]
 
-    private let diameter: CGFloat = 52   // container circle
-    private let iconSize: CGFloat = 34   // app logo centered inside it
-    private let overlap: CGFloat = 15    // how far each circle laps the next
-
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: -overlap) {
-                ForEach(Array(apps.enumerated()), id: \.element.bundleID) { index, app in
-                    AppIconBubble(app: app, diameter: diameter, iconSize: iconSize) {
-                        bridge.perform(.removeApp(app.bundleID))
-                    }
-                    // Leading icons sit on top so each laps over the one to its
-                    // right — and every ✕ stays clickable above its neighbour.
-                    .zIndex(Double(apps.count - index))
-                }
-                Button {
-                    bridge.perform(.addAppToCategory(category))
-                } label: {
-                    ZStack {
-                        CircleDisc()
-                        Image(systemName: "plus")
-                            .font(.system(size: 17, weight: .medium))
-                            .foregroundStyle(FlowTheme.inkSecondary)
-                    }
-                    .frame(width: diameter, height: diameter)
-                }
-                .plainButton()
-                .help("Add an app to \(category.displayName)")
-            }
-            .padding(.vertical, 4)
-            .padding(.trailing, 2)
+        // More apps than the row holds scroll; fewer stand at its end, as every control does.
+        ViewThatFits(in: .horizontal) {
+            icons
+            ScrollView(.horizontal, showsIndicators: false) { icons }
         }
+    }
+
+    private var icons: some View {
+        HStack(spacing: 8) {
+            ForEach(apps, id: \.bundleID) { app in
+                AppIcon(app: app) { bridge.perform(.removeApp(app.bundleID)) }
+            }
+            RowIconButton(symbol: "plus", help: "Add an app to \(category.displayName)") { bridge.perform(.addAppToCategory(category)) }
+        }
+        .padding(.vertical, 2)
+        .padding(.trailing, 2)
     }
 }
 
-private struct AppIconBubble: View {
+private struct AppIcon: View {
     let app: AppRef
-    let diameter: CGFloat
-    let iconSize: CGFloat
     let onRemove: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            ZStack {
-                CircleDisc()
-                appIcon
-                    .frame(width: iconSize, height: iconSize)
-            }
-            .frame(width: diameter, height: diameter)
-
-            if hovering {
-                Button(action: onRemove) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.white, Color.black.opacity(0.6))
+        picture
+            .frame(width: 28, height: 28)
+            .overlay(alignment: .topTrailing) {
+                if hovering {
+                    Button(action: onRemove) {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white, Color.black.opacity(0.7))
+                    }
+                    .plainButton()
+                    .offset(x: 4, y: -4)
+                    .help("Remove \(app.name)")
                 }
-                .plainButton()
-                .offset(x: 4, y: -4)
             }
-        }
-        .frame(width: diameter, height: diameter)
-        .onHover { hovering = $0 }
-        .help(app.name)
+            .onHover { hovering = $0 }
+            .help(app.name)
+            .accessibilityLabel(app.name)
     }
 
     @ViewBuilder
-    private var appIcon: some View {
+    private var picture: some View {
         if let icon = AppIconProvider.icon(for: app.bundleID) {
-            Image(nsImage: icon)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
+            Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
         } else {
-            ZStack {
-                RoundedRectangle(cornerRadius: iconSize * 0.23, style: .continuous)
-                    .fill(FlowTheme.accentSoft)
-                Text(String(app.name.prefix(1)).uppercased())
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(FlowTheme.ink)
-            }
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(FlowTheme.raised)
+                .overlay(Text(String(app.name.prefix(1)).uppercased()).font(.system(size: 13, weight: .semibold)).foregroundStyle(FlowTheme.ink))
         }
-    }
-}
-
-/// The round container behind each app icon. It carries its own `.menu`
-/// vibrancy (the raw material, without the card's black-0.26 darkening), so it
-/// renders a touch lighter than the card — reading as a raised disc — and, being
-/// opaque to in-window content, fully occludes the ring of any circle it laps
-/// over instead of letting it bleed through. Tracks the wallpaper like the card.
-private struct CircleDisc: View {
-    var body: some View {
-        VisualEffectBackground(material: .menu)
-            .clipShape(Circle())
-            .overlay(Circle().strokeBorder(FlowTheme.hairline, lineWidth: 1))
     }
 }
 

@@ -52,7 +52,7 @@ struct RingDisc: View {
             if let clearAction, face != nil, hovering, !isDragging {
                 Button(action: clearAction) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(FlowTheme.ink)
                         .frame(width: 20, height: 20)
                         .background(Circle().fill(Color.black.opacity(0.86)))
@@ -63,7 +63,7 @@ struct RingDisc: View {
                 .plainButton()
                 .offset(x: 8, y: -8)
                 .zIndex(2)
-                .help("Remove from Ring")
+                .help("Remove from the ring")
                 .accessibilityLabel("Remove \(face?.label ?? "") from Ring")
                 .transition(.opacity)
             }
@@ -96,7 +96,7 @@ struct RingDisc: View {
             }
             .cursor(.pointingHand)
             .gesture(press)
-            .help(face == nil ? "Add a gizmo" : (face?.folderCount == nil ? face?.label ?? "" : "Folder settings"))
+            .help(face == nil ? "Add a tool" : (face?.folderCount == nil ? face?.label ?? "" : "Folder settings"))
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(face.map { Text($0.label) } ?? Text("Empty Ring slot"))
             .accessibilityAction { action() }
@@ -138,7 +138,7 @@ struct RingDisc: View {
             .overlay(alignment: .bottomTrailing) {
                 if let count = face.folderCount {
                     Text("\(count)")
-                        .font(.system(size: 9, weight: .bold))
+                        .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(FlowTheme.ink)
                         .frame(width: 16, height: 16)
                         .background(Circle().fill(Color.black.opacity(0.86)))
@@ -160,16 +160,15 @@ struct RingDisc: View {
 
     private func bubble(_ label: String) -> some View {
         Text(label)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(size: 13, weight: .medium))
             .foregroundStyle(FlowTheme.ink)
             .lineLimit(1)
-            .truncationMode(.tail)
-            .frame(maxWidth: Self.bubbleMaxWidth - 22)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.vertical, 6)
-            .padding(.horizontal, 11)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.55)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(FlowTheme.hairline, lineWidth: 1))
+            .padding(.vertical, 5)
+            .padding(.horizontal, 10)
+            .background(Capsule().fill(FlowTheme.raised))
+            // As wide as its name, up to the room beside the disc: an overlay is offered only the disc's own width.
+            .fixedSize()
+            .frame(maxWidth: Self.bubbleMaxWidth)
     }
 
     /// Align the bubble's far edge to the disc's same-side edge, then push it
@@ -227,54 +226,13 @@ struct GizmoTile: View {
         // Fixed, not a minimum: a two-line name must not make a taller tile.
         .frame(maxWidth: .infinity, minHeight: Self.height, maxHeight: Self.height)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(selected ? FlowTheme.accentSoft : FlowTheme.subtleFill))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(selected ? FlowTheme.accent : FlowTheme.hairline, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(selected ? FlowTheme.accent : Color.clear, lineWidth: 1))
         .contentShape(Rectangle())
         .help(gizmo.name)
     }
 }
 
 // MARK: - Panels
-
-/// A panel over the page: title, close, body, footer.
-private struct RingPanel<Content: View, Footer: View>: View {
-    let title: String
-    let subtitle: String
-    let width: CGFloat
-    let onClose: () -> Void
-    @ViewBuilder let content: Content
-    @ViewBuilder let footer: Footer
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(FlowTheme.ink)
-                    Text(subtitle).font(.system(size: 11.5)).foregroundStyle(FlowTheme.inkTertiary)
-                }
-                Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(FlowTheme.inkSecondary)
-                        .frame(width: 24, height: 24)
-                        .background(Circle().fill(FlowTheme.subtleFill))
-                }
-                .plainButton()
-                .help("Close")
-            }
-            .padding(16)
-            Divider().background(FlowTheme.hairline)
-            content
-            Divider().background(FlowTheme.hairline)
-            HStack(spacing: 8) { footer }.padding(16)
-        }
-        .frame(width: width)
-        .background(Color(white: 0.11))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(FlowTheme.hairline, lineWidth: 1))
-        .shadow(color: .black.opacity(0.4), radius: 24, y: 12)
-    }
-}
 
 /// What goes in one ring slot: any ring gizmo in ~/Gizmos, a new folder, or nothing.
 struct RingPickerPanel: View {
@@ -303,15 +261,15 @@ struct RingPickerPanel: View {
     }
 
     var body: some View {
-        RingPanel(title: "Choose a gizmo",
-                  subtitle: currentGizmo.map { "Currently: \($0.name)" } ?? "Ask your agent on Home for one that isn't here.",
-                  width: 560, onClose: onClose) {
+        PanelOverlay(title: "Choose a Tool",
+                     subtitle: currentGizmo.map { "Now: \($0.name)" } ?? "Ask your agent on Home for one that isn't here.",
+                     width: 560, onClose: onClose) {
             let gizmos = shown
-            SearchField(text: $query)
-                .padding([.horizontal, .top], 16)
+            SearchField(text: $query, takesFocus: true)
+                .padding(.horizontal, 20)
             ScrollView {
                 if gizmos.isEmpty {
-                    Text(query.isEmpty ? "Every gizmo is on the ring already." : "No gizmo matches “\(query)”.")
+                    Text(query.isEmpty ? "Every tool is on the ring already." : "No tool matches “\(query)”.")
                         .font(.system(size: 13))
                         .foregroundStyle(FlowTheme.inkSecondary)
                         .frame(maxWidth: .infinity)
@@ -326,20 +284,22 @@ struct RingPickerPanel: View {
                         .help(gizmo.summary)
                     }
                 }
-                .padding(16)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
             }
-            .frame(height: 300)
+            .frame(height: 320)
         } footer: {
             if allowsFolder {
-                SecondaryButton(title: "New folder") { onPick(.folder(name: "Folder", icon: "folder", items: [])) }
+                SecondaryButton(title: "New Folder") { onPick(.folder(name: "Folder", icon: "folder", items: [])) }
             }
             if current != .empty {
-                SecondaryButton(title: "Empty this slot") { onPick(.empty) }
+                SecondaryButton(title: "Empty Slot") { onPick(.empty) }
             }
-            Spacer()
             if let gizmo = currentGizmo {
                 SecondaryButton(title: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([gizmo.folder]) }
             }
+            Spacer()
+            SecondaryButton(title: "Cancel", action: onClose)
         }
     }
 }
@@ -376,25 +336,23 @@ struct RingFolderPanel: View {
     }
 
     var body: some View {
-        RingPanel(title: "Folder", subtitle: "Hover it in the ring to fan out what's inside.", width: 460, onClose: onClose) {
+        PanelOverlay(title: "Folder", subtitle: "Point at it in the ring to fan out what's inside.", width: 460, onClose: onClose) {
             VStack(alignment: .leading, spacing: 14) {
                 TextField("Name", text: $name, onCommit: save)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(FlowTheme.ink)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(FlowTheme.subtleFill))
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 13))
                 HStack(spacing: 6) {
                     ForEach(Self.icons, id: \.self) { symbol in
                         Button { icon = symbol } label: {
                             Image(systemName: symbol)
                                 .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(icon == symbol ? FlowTheme.ink : FlowTheme.inkTertiary)
+                                .foregroundStyle(icon == symbol ? Color.white : FlowTheme.inkSecondary)
                                 .frame(width: 28, height: 28)
-                                .background(Circle().fill(icon == symbol ? FlowTheme.accentSoft : Color.clear))
+                                .background(Circle().fill(icon == symbol ? FlowTheme.selected : Color.clear))
+                                .contentShape(Circle())
                         }
                         .plainButton()
+                        .accessibilityLabel(symbol)
                     }
                 }
                 VStack(spacing: 0) {
@@ -404,19 +362,20 @@ struct RingFolderPanel: View {
                     }
                     if items.isEmpty {
                         Text("Empty. A folder with nothing in it leaves its slot blank.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(FlowTheme.inkTertiary)
+                            .font(.system(size: 13))
+                            .foregroundStyle(FlowTheme.inkSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.vertical, 8)
                     }
                 }
                 addMenu
             }
-            .padding(16)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 16)
         } footer: {
-            SecondaryButton(title: "Remove folder", destructive: true, action: onRemove)
+            SecondaryButton(title: "Remove Folder", destructive: true, action: onRemove)
             Spacer()
-            SecondaryButton(title: "Done", action: save)
+            Button("Done", action: save).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
         }
     }
 
@@ -436,28 +395,15 @@ struct RingFolderPanel: View {
                 Text("\(id) (not loaded)").font(.system(size: 13)).foregroundStyle(FlowTheme.inkTertiary)
             }
             Spacer()
-            rowButton("chevron.up", enabled: index > 0) { items.swapAt(index, index - 1) }
-            rowButton("chevron.down", enabled: index < items.count - 1) { items.swapAt(index, index + 1) }
-            rowButton("xmark", enabled: true) { items.remove(at: index) }
+            RowIconButton(symbol: "chevron.up", help: "Move up") { items.swapAt(index, index - 1) }.disabled(index == 0)
+            RowIconButton(symbol: "chevron.down", help: "Move down") { items.swapAt(index, index + 1) }.disabled(index == items.count - 1)
+            RowIconButton(symbol: "xmark", help: "Take out") { items.remove(at: index) }
         }
-        .padding(.vertical, 7)
-    }
-
-    private func rowButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(FlowTheme.inkTertiary)
-                .frame(width: 22, height: 22)
-                .contentShape(Rectangle())
-        }
-        .plainButton()
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.3)
+        .padding(.vertical, 4)
     }
 
     private var addMenu: some View {
-        Menu {
+        Menu("Add Tool") {
             if !items.contains("*") {
                 Button("Everything else") { items.append("*") }
                 Divider()
@@ -465,10 +411,7 @@ struct RingFolderPanel: View {
             ForEach(gizmos.filter { !items.contains($0.id) }, id: \.id) { gizmo in
                 Button(gizmo.name) { items.append(gizmo.id) }
             }
-        } label: {
-            MenuFieldLabel(text: "Add a gizmo")
         }
-        .menuStyle(.borderlessButton)
         .fixedSize()
     }
 }

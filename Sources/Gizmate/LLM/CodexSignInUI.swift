@@ -172,7 +172,7 @@ private struct CodexEnableDeviceCodeView: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("One quick step in ChatGPT")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
                 Text("We opened ChatGPT's Security settings. Scroll down, turn on the toggle below, then come back and press Done.")
                     .font(.system(size: 12))
@@ -247,10 +247,10 @@ private struct CodexLoginPanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Sign in with ChatGPT")
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)
             Text("On the page that opened:")
-                .font(.system(size: 11.5))
+                .font(.system(size: 11))
                 .foregroundStyle(Color.white.opacity(0.66))
             VStack(alignment: .leading, spacing: 5) {
                 stepRow(1, "Log in to ChatGPT")
@@ -260,7 +260,7 @@ private struct CodexLoginPanelView: View {
 
             HStack(spacing: 10) {
                 Text(code)
-                    .font(.system(size: 21, weight: .bold, design: .monospaced))
+                    .font(.system(size: 22, weight: .bold, design: .monospaced))
                     .foregroundStyle(FlowTheme.accentBright)
                     .textSelection(.enabled)
                 Button(action: copyCode) {
@@ -290,7 +290,7 @@ private struct CodexLoginPanelView: View {
             HStack(spacing: 8) {
                 Button(action: openPage) {
                     Text("Open page again")
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 11))
                         .foregroundStyle(FlowTheme.accentBright)
                 }
                 .plainButton()
@@ -305,7 +305,7 @@ private struct CodexLoginPanelView: View {
 
                 Button(action: cancel) {
                     Text("Cancel")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Color.white.opacity(0.85))
                         .padding(.vertical, 4)
                         .padding(.horizontal, 10)
@@ -323,12 +323,12 @@ private struct CodexLoginPanelView: View {
     private func stepRow(_ number: Int, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Text("\(number)")
-                .font(.system(size: 9.5, weight: .bold))
+                .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(Color.black.opacity(0.82))
                 .frame(width: 15, height: 15)
                 .background(Circle().fill(FlowTheme.accentBright))
             Text(text)
-                .font(.system(size: 11.5))
+                .font(.system(size: 11))
                 .foregroundStyle(Color.white.opacity(0.78))
                 .fixedSize(horizontal: false, vertical: true)
         }

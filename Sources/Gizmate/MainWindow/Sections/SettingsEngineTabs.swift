@@ -1,70 +1,40 @@
 import SwiftUI
 
-// MARK: - Settings: Models & Providers tabs
-
 /// Which models do the thinking: each job's order, then the backups it draws on.
-struct ModelsTab: View {
+struct ModelsPage: View {
     var body: some View {
-        Group {
-            ForEach(ModelUseScope.allCases, id: \.self) { JobCard(scope: $0) }
-            BackupsCard()
+        SettingsForm(title: "Models", subtitle: "Which models answer, in what order, and how hard they think.") {
+            ForEach(ModelUseScope.allCases, id: \.self) { JobSection(scope: $0) }
+            BackupsSection()
         }
     }
 }
 
 /// Where those models come from, every one in sight: what the person pays for,
 /// what costs nothing, what bills per use. Then the services tools use, which
-/// are not models.
-struct ProvidersTab: View {
+/// are not models. Every programmatic "set up a provider" jump lands here.
+struct ProvidersPage: View {
     var body: some View {
-        Group {
-            ProviderCard(title: "Subscriptions", subtitle: "A plan you already pay for.") {
-                rows([.openAICodex, .anthropicClaudeCode, .antigravity])
-            }
-            ProviderCard(title: "Free", subtitle: "Nothing to pay.") {
+        SettingsForm(title: "Providers", subtitle: "Where your models come from. Keys and logins stay on this Mac.") {
+            Section { rows([.openAICodex, .anthropicClaudeCode, .antigravity]) } header: { SectionTitle("Subscriptions", "A plan you already pay for.") }
+            Section {
                 OllamaLocalRow()
-                Divider().background(FlowTheme.hairline)
                 OllamaCloudRow()
-                Divider().background(FlowTheme.hairline)
                 ProviderRow(provider: .openCode)
-            }
-            ProviderCard(title: "API keys", subtitle: "Paid per use.") {
-                rows([.openAI, .anthropic, .gemini, .openRouter])
-            }
-            ConnectionsCard()
+            } header: { SectionTitle("Free", "Nothing to pay.") }
+            Section { rows([.openAI, .anthropic, .gemini, .openRouter]) } header: { SectionTitle("API keys", "Paid per use.") }
+            ConnectionsSection()
         }
     }
 
-    @ViewBuilder
     private func rows(_ providers: [CloudProvider]) -> some View {
-        ForEach(providers, id: \.self) { provider in
-            if provider != providers.first { Divider().background(FlowTheme.hairline) }
-            ProviderRow(provider: provider)
-        }
-    }
-}
-
-private struct ProviderCard<Content: View>: View {
-    let title: String
-    let subtitle: String
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        SubCard {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(FlowTheme.ink)
-                    Text(subtitle).font(.system(size: 12)).foregroundStyle(FlowTheme.inkSecondary)
-                }
-                content()
-            }
-        }
+        ForEach(providers, id: \.self) { ProviderRow(provider: $0) }
     }
 }
 
 /// The services gizmos and agents call through `gizmate.mcp`, each with the
 /// person's own key. Others an agent added to settings.json are listed to remove.
-private struct ConnectionsCard: View {
+private struct ConnectionsSection: View {
     @State private var connections = MCPConnection.all()
     @State private var kept = Dictionary(uniqueKeysWithValues: MCPPreset.all.map { ($0.name, MCPApprovals.count($0.name)) })
 
@@ -73,9 +43,8 @@ private struct ConnectionsCard: View {
     }
 
     var body: some View {
-        ProviderCard(title: "Connections", subtitle: "Services your tools and agents use with your own account. Not models.") {
+        Section {
             ForEach(MCPPreset.all, id: \.name) { preset in
-                if preset.name != MCPPreset.all.first?.name { Divider().background(FlowTheme.hairline) }
                 let connected = connections[preset.name]?.auth != nil
                 // The same row as a model source: one button to connect, the rest in its "…" menu.
                 SourceRow(state: connected ? .ready : .off, title: preset.title,
@@ -94,16 +63,17 @@ private struct ConnectionsCard: View {
                             Button(connections[preset.name]?.login != nil ? "Sign Out" : "Remove Key", role: .destructive) { remove(preset.name) }
                         }
                     } else {
-                        SecondaryButton(title: "Sign in", minWidth: 96) { connect(preset) }
+                        SecondaryButton(title: "Sign In…") { connect(preset) }
                     }
                 }
             }
             ForEach(others, id: \.self) { name in
-                Divider().background(FlowTheme.hairline)
                 SourceRow(state: .ready, title: name, status: connections[name]?.url ?? "") {
                     MoreMenu(title: name) { Button("Remove", role: .destructive) { remove(name) } }
                 }
             }
+        } header: {
+            SectionTitle("Connections", "Services your tools and agents use with your own account. Not models.")
         }
         .onAppear {
             connections = MCPConnection.all()
@@ -135,7 +105,7 @@ private struct ConnectionsCard: View {
 /// order a call tries, each model with why it would be passed over now. Try
 /// runs a real one-word call; Try a Backup does it as if the first failed.
 /// Its result is a line under the order, never over a model's live status.
-private struct JobCard: View {
+private struct JobSection: View {
     @EnvironmentObject var bridge: GizmateSettingsBridge
     @ObservedObject private var health = ModelHealth.shared
     @ObservedObject private var cli = CLIStatus.shared
@@ -151,39 +121,46 @@ private struct JobCard: View {
     var body: some View {
         let steps = bridge.modelSteps(scope)
         let answering = steps.first(where: \.ready)?.id
-        SubCard {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(scope.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(FlowTheme.ink)
-                        Text(scope.subtitle).font(.system(size: 12)).foregroundStyle(FlowTheme.inkSecondary)
-                    }
-                    Spacer()
-                    SecondaryButton(title: trying ? "Trying…" : "Try", minWidth: 64) { run(pretend: false) }
-                    if steps.filter(\.ready).count > 1 {
-                        SecondaryButton(title: "Try a Backup", minWidth: 96) { run(pretend: true) }
+        Section {
+            HStack {
+                Text("Model")
+                Spacer(minLength: 12)
+                Button { bridge.modelPickerScope = scope } label: {
+                    HStack(spacing: 6) {
+                        Text(label(steps)).lineLimit(1)
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(FlowTheme.inkSecondary)
                     }
                 }
-                SettingRow("Model") {
-                    Button { bridge.modelPickerScope = scope } label: { ModelTriggerLabel(text: label(steps)) }
-                        .plainButton()
+                .buttonStyle(.bordered)
+                .cursor(.pointingHand)
+            }
+            LabeledContent("Thinking") {
+                PillPicker(options: ThinkingLevel.allCases, selection: bridge.thinkingBinding(scope), label: { $0.menuTitle })
+            }
+            if steps.isEmpty {
+                LabeledContent("No model can answer yet") {
+                    SecondaryButton(title: "Open Providers") { bridge.section = .providers }
                 }
-                SettingRow("Thinking") {
-                    PillPicker(options: ThinkingLevel.allCases, selection: bridge.thinkingBinding(scope), label: { $0.menuTitle })
-                }
-                Divider().background(FlowTheme.hairline)
+            } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(steps.isEmpty ? "No model can answer yet. Connect one on Providers." : "Tries in this order")
-                        .font(.system(size: 12)).foregroundStyle(FlowTheme.inkTertiary)
+                    Text("Asked in this order").font(.system(size: 11)).foregroundStyle(FlowTheme.inkSecondary)
                     ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
                         row(index: index, step: step, answersNow: step.id == answering)
                     }
-                    if let trial {
-                        Text(trial).font(.system(size: 11)).foregroundStyle(FlowTheme.inkSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 2)
+                LabeledContent {
+                    if steps.filter(\.ready).count > 1 {
+                        SecondaryButton(title: "Try a Backup") { run(pretend: true) }
                     }
+                    SecondaryButton(title: trying ? "Trying…" : "Try", minWidth: 60) { run(pretend: false) }
+                } label: {
+                    Text("Try it")
+                    Text(trial ?? "One real, one-word question.")
                 }
             }
+        } header: {
+            SectionTitle(scope.title, scope.subtitle)
         }
     }
 
@@ -194,20 +171,22 @@ private struct JobCard: View {
 
     private func row(index: Int, step: ModelStep, answersNow: Bool) -> some View {
         HStack(spacing: 10) {
-            Text("\(index + 1)").font(.system(size: 12, weight: .medium).monospacedDigit())
-                .foregroundStyle(FlowTheme.inkTertiary).frame(width: 14, alignment: .trailing)
+            Text("\(index + 1)").font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(FlowTheme.inkSecondary).frame(width: 14, alignment: .trailing)
             VStack(alignment: .leading, spacing: 1) {
-                Text(step.model.shortName).font(.system(size: 13, weight: answersNow ? .medium : .regular))
-                    .foregroundStyle(FlowTheme.ink).lineLimit(1)
+                Text(step.model.shortName).font(.system(size: 13))
+                    .foregroundStyle(step.ready ? FlowTheme.ink : FlowTheme.inkSecondary).lineLimit(1)
                 Text(step.picked ? "\(step.from) · your pick" : step.from)
-                    .font(.system(size: 11)).foregroundStyle(FlowTheme.inkTertiary).lineLimit(1)
+                    .font(.system(size: 11)).foregroundStyle(FlowTheme.inkSecondary).lineLimit(1)
             }
             Spacer(minLength: 8)
-            Text(step.blocker ?? (answersNow ? "Answers now" : "Ready")).font(.system(size: 12)).lineLimit(1)
-                .foregroundStyle(step.ready ? (answersNow ? FlowTheme.accent : FlowTheme.inkSecondary) : FlowTheme.inkTertiary)
+            // "Answers now" is a shape, a checkmark, not only a colour.
+            if answersNow { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(FlowTheme.accent) }
+            Text(step.blocker ?? (answersNow ? "Answers now" : "Ready")).font(.system(size: 13)).lineLimit(1)
+                .foregroundStyle(answersNow ? FlowTheme.ink : FlowTheme.inkSecondary)
             if let provider = step.model.cloudProvider, let blocker = step.blocker,
                ["Signed out", "Not installed", "No key", "Key rejected"].contains(blocker) {
-                SecondaryButton(title: blocker == "Not installed" ? "Install" : provider.usesOAuth ? "Sign in" : "Add key", minWidth: 76) {
+                SecondaryButton(title: blocker == "Not installed" ? "Install…" : provider.usesOAuth ? "Sign In…" : "Add Key…") {
                     bridge.perform(.signInCloud(provider))
                 }
             }
@@ -235,7 +214,7 @@ private struct JobCard: View {
 /// The providers a job falls back to, in order, each on or off, under one
 /// switch. Read live from UserDefaults, so an agent's settings.json edit shows
 /// at once and a click never writes back an older list.
-private struct BackupsCard: View {
+private struct BackupsSection: View {
     @EnvironmentObject var bridge: GizmateSettingsBridge
     @ObservedObject private var health = ModelHealth.shared
     @ObservedObject private var cli = CLIStatus.shared
@@ -245,23 +224,21 @@ private struct BackupsCard: View {
 
     var body: some View {
         let entries = ModelBackups.decode(saved)
-        SubCard {
-            VStack(alignment: .leading, spacing: 14) {
-                SettingRow("Backups", subtitle: enabled
-                           ? "When a model can't answer (signed out, out of limit, down), the next one in the job's order does. Drag to change the order."
-                           : "Off: a model that can't answer is an error. Automatic still picks the first ready model in this order.") {
-                    Toggle("", isOn: $enabled).toggleStyle(.switch).labelsHidden().tint(FlowTheme.accent)
-                }
-                // Shown either way: Automatic draws from this order with Backups off too.
-                VStack(spacing: 2) {
-                    ForEach(entries, id: \.source) { entry in
-                        row(entry)
-                            .onDrag {
-                                dragging = entry.source
-                                return NSItemProvider(object: entry.source.rawValue as NSString)
-                            }
-                            .onDrop(of: [.text], delegate: BackupDrop(target: entry.source, dragging: $dragging))
-                    }
+        Section("Backups") {
+            Toggle(isOn: $enabled) {
+                Text("Ask the next model when one can't answer")
+                Text(enabled ? "Signed out, out of its limit or down. Drag to change the order."
+                     : "A model that can't answer is an error. Automatic still picks the first ready one in this order.")
+            }
+            // Shown either way: Automatic draws from this order with Backups off too.
+            VStack(spacing: 2) {
+                ForEach(entries, id: \.source) { entry in
+                    row(entry)
+                        .onDrag {
+                            dragging = entry.source
+                            return NSItemProvider(object: entry.source.rawValue as NSString)
+                        }
+                        .onDrop(of: [.text], delegate: BackupDrop(target: entry.source, dragging: $dragging))
                 }
             }
         }
@@ -270,22 +247,19 @@ private struct BackupsCard: View {
     private func row(_ entry: ModelBackups.Entry) -> some View {
         let blocker = bridge.sourceBlocker(entry.source)
         return HStack(spacing: 10) {
-            Image(systemName: "line.3.horizontal").font(.system(size: 11, weight: .medium))
-                .foregroundStyle(FlowTheme.inkTertiary).frame(width: 14)
             Toggle("", isOn: Binding(get: { entry.on }, set: { on in
                 ModelBackups.list = ModelBackups.list.map { $0.source == entry.source ? ($0.source, on) : $0 }
             }))
             .toggleStyle(.checkbox).labelsHidden()
             VStack(alignment: .leading, spacing: 1) {
                 Text(entry.source.title).font(.system(size: 13)).foregroundStyle(FlowTheme.ink)
-                Text(entry.source.note).font(.system(size: 11)).foregroundStyle(FlowTheme.inkTertiary)
+                Text(entry.source.note).font(.system(size: 11)).foregroundStyle(FlowTheme.inkSecondary)
             }
             Spacer(minLength: 8)
-            Text(blocker ?? "Ready").font(.system(size: 12))
-                .foregroundStyle(blocker == nil ? FlowTheme.inkSecondary : FlowTheme.inkTertiary)
+            Text(blocker ?? "Ready").font(.system(size: 13)).foregroundStyle(FlowTheme.inkSecondary)
+            Image(systemName: "line.3.horizontal").font(.system(size: 13)).foregroundStyle(FlowTheme.inkTertiary)
         }
         .padding(.vertical, 5)
-        .padding(.horizontal, 6)
         .contentShape(Rectangle())
         .cursor(.openHand)
     }

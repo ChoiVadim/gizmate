@@ -3,9 +3,6 @@ import SwiftUI
 
 // MARK: - Reusable building blocks
 
-extension View {
-}
-
 /// The content side of the window. No scroll of its own; sections decide what scrolls.
 /// `DetailCard` is generic, so a constant on it can't be named without a type
 /// argument. This holds the one measurement another view has to know.
@@ -33,89 +30,110 @@ struct DetailCard<Content: View>: View {
     }
 }
 
-/// A scrolling "page": a bold system title and the content under it. Sections
-/// that need a pinned header use `DetailCard` directly instead.
-struct DetailContainer<Content: View>: View {
+/// A page's title, its one line, and at most a button or two: the same on every page.
+struct PageHeader<Accessory: View>: View {
+    /// Every page's margin: a title, a card and a grid start on the same line.
+    static var margin: CGFloat { 20 }
     let title: String
-    var subtitle: String?
-    /// Optional control pinned to the header's top-right (e.g. an Add button).
-    var accessory: AnyView?
+    let subtitle: String
+    @ViewBuilder var accessory: () -> Accessory
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(FlowTheme.title(22))
+                    .foregroundStyle(FlowTheme.ink)
+                Text(subtitle)
+                    .font(.system(size: 13))
+                    .foregroundStyle(FlowTheme.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            HStack(spacing: 8) { accessory() }
+        }
+        .padding(.horizontal, Self.margin)
+        .padding(.top, 24)
+        .padding(.bottom, 8)
+    }
+}
+
+extension PageHeader where Accessory == EmptyView {
+    init(title: String, subtitle: String) { self.init(title: title, subtitle: subtitle) { EmptyView() } }
+}
+
+/// A settings page: the header, and macOS's own grouped form under it, the one System Settings is made of.
+/// Rows, separators, switches, pop-ups and section titles are the system's; a page only says what is in them.
+/// A row's label is a `Text`, then a second `Text` for its explanation.
+struct SettingsForm<Accessory: View, Content: View>: View {
+    let title: String
+    let subtitle: String
+    @ViewBuilder var accessory: () -> Accessory
     @ViewBuilder var content: () -> Content
-
-    init(_ title: String, subtitle: String? = nil, @ViewBuilder content: @escaping () -> Content) {
-        self.title = title
-        self.subtitle = subtitle
-        self.accessory = nil
-        self.content = content
-    }
-
-    init<Accessory: View>(
-        _ title: String,
-        subtitle: String? = nil,
-        accessory: Accessory,
-        @ViewBuilder content: @escaping () -> Content
-    ) {
-        self.title = title
-        self.subtitle = subtitle
-        self.accessory = AnyView(accessory)
-        self.content = content
-    }
 
     var body: some View {
         DetailCard {
             VStack(alignment: .leading, spacing: 0) {
-                // Pinned header — only the content below scrolls.
-                HStack(alignment: .top, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(title)
-                            .font(FlowTheme.title(22))
-                            .foregroundStyle(FlowTheme.ink)
-                        if let subtitle {
-                            Text(subtitle)
-                                .font(.system(size: 13))
-                                .foregroundStyle(FlowTheme.inkSecondary)
-                        }
-                    }
-                    if let accessory {
-                        Spacer(minLength: 12)
-                        accessory.padding(.top, 6)
-                    }
-                }
-                .padding(.horizontal, 28)
-                .padding(.top, 40)
-                .padding(.bottom, 16)
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        content()
-                    }
-                    .padding(.horizontal, 28)
-                    .padding(.bottom, 28)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                // The title stands over the cards' leading edge: a grouped form keeps them in a centred column.
+                PageHeader(title: title, subtitle: subtitle, accessory: accessory)
+                    .padding(.horizontal, -PageHeader<Accessory>.margin)
+                    .frame(maxWidth: 704)
+                    .frame(maxWidth: .infinity)
+                Form { content() }
+                    .formStyle(.grouped)
+                    .scrollContentBackground(.hidden)
+                    // The form leaves a toolbar's room above its first section; the title is already there.
+                    .padding(.top, -10)
+                    .tint(FlowTheme.accent)
                     .background(ScrollerConfigurator())
+            }
+        }
+    }
+}
+
+extension SettingsForm where Accessory == EmptyView {
+    init(title: String, subtitle: String, @ViewBuilder content: @escaping () -> Content) {
+        self.init(title: title, subtitle: subtitle, accessory: { EmptyView() }, content: content)
+    }
+}
+
+/// A page that is not a form (a grid): the header stays, what is under it scrolls.
+struct ScrollingPage<Accessory: View, Content: View>: View {
+    let title: String
+    let subtitle: String
+    @ViewBuilder var accessory: () -> Accessory
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        DetailCard {
+            VStack(alignment: .leading, spacing: 0) {
+                PageHeader(title: title, subtitle: subtitle, accessory: accessory)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) { content() }
+                        .padding(.horizontal, PageHeader<Accessory>.margin)
+                        .padding(.top, 4)
+                        .padding(.bottom, 20)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(ScrollerConfigurator())
                 }
             }
         }
     }
 }
 
-/// A group of rows, as System Settings draws one: a rounded box of the
-/// system's tertiary fill, no border.
-struct SubCard<Content: View>: View {
-    var padding: CGFloat = 14
-    var fillHeight: Bool = false
-    @ViewBuilder var content: () -> Content
+/// A section's title with one line under it, for a section whose name does not say enough.
+struct SectionTitle: View {
+    let title: String
+    let subtitle: String
+    init(_ title: String, _ subtitle: String) { (self.title, self.subtitle) = (title, subtitle) }
+
     var body: some View {
-        content()
-            .padding(padding)
-            .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(FlowTheme.card)
-            )
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 13, weight: .bold)).foregroundStyle(FlowTheme.ink)
+            Text(subtitle).font(.system(size: 11)).foregroundStyle(FlowTheme.inkSecondary)
+        }
     }
 }
-
 
 /// A choice of a few: macOS's own segmented control.
 struct PillPicker<Option: Hashable>: View {
@@ -133,35 +151,43 @@ struct PillPicker<Option: Hashable>: View {
     }
 }
 
-/// A label + trailing control row.
-struct SettingRow<Trailing: View>: View {
+/// A panel over a page (the model picker, a ring slot, a folder): a sheet's title, body and buttons. It is drawn
+/// in the window and not as a sheet of its own because ⌘C and ⌘V in a field reach it through `MainWindow.sendEvent`.
+struct PanelOverlay<Content: View, Footer: View>: View {
     let title: String
-    var subtitle: String?
-    @ViewBuilder var trailing: () -> Trailing
-
-    init(_ title: String, subtitle: String? = nil, @ViewBuilder trailing: @escaping () -> Trailing) {
-        self.title = title
-        self.subtitle = subtitle
-        self.trailing = trailing
-    }
+    let subtitle: String
+    let width: CGFloat
+    let onClose: () -> Void
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let footer: () -> Footer
 
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 13))
-                    .foregroundStyle(FlowTheme.ink)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(FlowTheme.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        ZStack {
+            Color.black.opacity(0.3)
+                .ignoresSafeArea()
+                .onTapGesture(perform: onClose)
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(FlowTheme.ink)
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(FlowTheme.inkSecondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding([.horizontal, .top], 20)
+                .padding(.bottom, 12)
+                content()
+                Divider()
+                HStack(spacing: 8) { footer() }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 14)
             }
-            Spacer(minLength: 12)
-            trailing()
+            .frame(width: width)
+            .background(.regularMaterial, in: shape)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(FlowTheme.hairline))
+            .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
+            .tint(FlowTheme.accent)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .onExitCommand(perform: onClose)
     }
 }
-

@@ -1,51 +1,20 @@
 import SwiftUI
 
-struct MenuFieldLabel: View {
-    let text: String
-    var body: some View {
-        // No chevron here — the Menu's own native disclosure indicator sits to
-        // the right. Drawing our own too produced a duplicate arrow.
-        Text(text)
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(FlowTheme.ink)
-            .lineLimit(1)
-            .padding(.vertical, 7)
-            .padding(.horizontal, 12)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.06)))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(FlowTheme.hairline, lineWidth: 1))
-    }
-}
+/// A row's shortcut: a press records a new one, and a recorded one can be cleared.
+struct ShortcutButton: View {
+    /// nil: none yet.
+    let key: String?
+    let record: () -> Void
+    var clear: (() -> Void)?
 
-/// A read-only language field that mirrors `MenuFieldLabel`'s shape but with no
-/// disclosure chevron and dimmed ink, signalling a fixed value rather than a picker.
-struct ReadOnlyField: View {
-    let text: String
     var body: some View {
-        Text(text)
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(FlowTheme.inkSecondary)
-            .lineLimit(1)
-            .padding(.vertical, 7)
-            .padding(.horizontal, 12)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.03)))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(FlowTheme.hairline, lineWidth: 1))
-    }
-}
-
-struct KeyCap: View {
-    let text: String
-    /// Dimmed style for a fixed, non-rebindable secondary cap (e.g. the Ask
-    /// Gizmate ⌃⌥A alias shown next to its configurable shortcut).
-    var muted: Bool = false
-    var body: some View {
-        Text(text.isEmpty ? "—" : text)
-            .font(.system(size: 12, weight: .semibold, design: .monospaced))
-            .foregroundStyle(muted ? FlowTheme.inkSecondary : FlowTheme.ink)
-            .padding(.vertical, 5)
-            .padding(.horizontal, 10)
-            .frame(minWidth: 56)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(muted ? 0.04 : 0.08)))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(FlowTheme.hairline, lineWidth: 1))
+        HStack(spacing: 6) {
+            if key != nil, let clear {
+                RowIconButton(symbol: "xmark.circle.fill", help: "Clear shortcut", action: clear)
+            }
+            SecondaryButton(title: key ?? "Add…", minWidth: 72, action: record)
+                .help(key == nil ? "Record a shortcut" : "Record a new shortcut")
+        }
     }
 }
 
@@ -66,60 +35,11 @@ struct SecondaryButton: View {
     }
 }
 
-/// Reset, kept to a disc so it doesn't compete with the heading. The label is
-/// laid out at full width the whole time and only fades in on hover, so the
-/// heading beside it never re-wraps as the pointer crosses in. It is deliberately
-/// outside the button: an invisible click target that wipes state is a trap.
-/// A quiet disc with a glyph, whose label fades in on hover. Named for its
-/// first use; `symbol` and `label` make it the generic header disc, which is
-/// what Notes' "Add note" uses.
-struct ResetDiscButton: View {
-    var symbol: String = "arrow.counterclockwise"
-    var label: String = "Reset to defaults"
-    var accessibilityTitle: String = "Reset to defaults"
-    let action: () -> Void
-    @State private var hovering = false
-
-    /// The disc's size, and so the height of any header it stands in — which
-    /// is why `FolderHubView.preferredTopHeight` reads it from here.
-    static let diameter: CGFloat = 30
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(hovering ? FlowTheme.ink : FlowTheme.inkSecondary)
-                .frame(width: Self.diameter, height: Self.diameter)
-                // Bare at rest. A disc painted whether or not the pointer is
-                // near it is a permanent grey circle competing with the
-                // content it sits beside; the glyph alone already says what it
-                // does, and the fill's job is to say "you are pointing at me."
-                .background(Circle().fill(hovering ? FlowTheme.raised : Color.clear))
-                .overlay(Circle().stroke(hovering ? FlowTheme.hairline : Color.clear, lineWidth: 1))
-        }
-        .plainButton()
-        .onHover { inside in
-            withAnimation(.easeOut(duration: 0.15)) { hovering = inside }
-        }
-        .accessibilityLabel(accessibilityTitle)
-        // Drawn beside the disc, never laid out with it. An inline label keeps
-        // its width at zero opacity, which is invisible when the disc stands
-        // alone at a header's edge but shoves neighbouring discs apart the
-        // moment there are two. The offset clears the 30pt disc plus 8pt of gap.
-        .overlay(alignment: .trailing) {
-            Text(label)
-                .font(.system(size: 12))
-                .foregroundStyle(FlowTheme.inkSecondary)
-                .fixedSize()
-                .opacity(hovering ? 1 : 0)
-                .allowsHitTesting(false)
-                .offset(x: -38)
-        }
-    }
-}
-
+/// An icon that acts on its row, bare until it is pointed at.
 struct RowIconButton: View {
     let symbol: String
+    /// Its tooltip, and its name for VoiceOver: an icon alone says neither.
+    let help: String
     let action: () -> Void
     @State private var hovering = false
 
@@ -128,14 +48,13 @@ struct RowIconButton: View {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(hovering ? FlowTheme.ink : FlowTheme.inkSecondary)
-                .frame(width: 28, height: 28)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(hovering ? Color.white.opacity(0.10) : Color.clear)
-                )
+                .frame(width: 24, height: 24)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovering ? FlowTheme.raised : Color.clear))
                 .contentShape(Rectangle())
         }
         .plainButton()
         .onHover { hovering = $0 }
+        .help(help)
+        .accessibilityLabel(help)
     }
 }

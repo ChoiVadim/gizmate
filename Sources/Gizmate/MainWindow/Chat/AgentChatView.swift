@@ -235,12 +235,12 @@ private struct ChatWelcome: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text("Or start from an idea")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(FlowTheme.inkTertiary)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(FlowTheme.ink)
                 Spacer(minLength: 8)
                 Button { withAnimation(.easeInOut(duration: 0.25)) { page += 1 } } label: {
-                    Label("More ideas", systemImage: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 12))
+                    Label("More Ideas", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 13))
                         .foregroundStyle(FlowTheme.inkSecondary)
                 }
                 .buttonStyle(GhostStyle())
@@ -276,7 +276,7 @@ private struct IdeaRow: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(FlowTheme.ink)
                     Text(idea.blurb)
-                        .font(.system(size: 12))
+                        .font(.system(size: 11))
                         .foregroundStyle(FlowTheme.inkSecondary)
                         .lineLimit(1)
                 }
@@ -938,7 +938,7 @@ private struct ChatSetupHero: View {
                 .font(.system(size: 28))
                 .foregroundStyle(FlowTheme.inkSecondary)
                 .frame(height: 36)
-            Text(title).font(.system(size: 14, weight: .semibold))
+            Text(title).font(.system(size: 15, weight: .semibold))
             Text(detail)
                 .font(.system(size: 13))
                 .foregroundStyle(FlowTheme.inkSecondary)

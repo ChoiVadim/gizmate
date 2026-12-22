@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The words Gizmate reuses: names it must keep verbatim, and shorthand it
 /// expands. Both are the same list over a different `SnippetKind`. `isAddingNew`
-/// is owned by the page (`DictionaryPage` / `SnippetsPage`) because the "Add" disc that flips it lives in the page header.
+/// is owned by the page (`DictionaryPage` / `SnippetsPage`) because the button that sets it lives in the page header.
 struct SnippetsList: View {
     @ObservedObject var store: SnippetsStore
     let kind: SnippetKind
@@ -20,68 +20,33 @@ struct SnippetsList: View {
     }
 
     var body: some View {
-        Group {
+        Section {
             if items.isEmpty && !isAddingNew {
-                SubCard {
-                    Text(kind == .snippet
-                         ? "No snippets yet. Add one like “omw” → “on my way”."
-                         : "No saved words yet. Add names or terms Gizmate should never translate.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(FlowTheme.inkSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                Text(kind == .snippet ? "No snippets yet. Add one like “omw” for “on my way”."
+                     : "No words yet. Add a name or a term to keep as it is.")
+                    .foregroundStyle(FlowTheme.inkSecondary)
+            }
+            if isAddingNew {
+                SnippetEditorRow(kind: kind, initialTrigger: "", initialValue: "", onSave: { trigger, value in
+                    let created = store.add(kind: kind)
+                    store.update(created.id, trigger: trigger, value: value)
+                    isAddingNew = false
+                }, onCancel: { isAddingNew = false })
+                .id("snippet-editor-new")
+            }
+            ForEach(items) { item in
+                if editingID == item.id {
+                    SnippetEditorRow(kind: kind, initialTrigger: item.trigger, initialValue: item.value, onSave: { trigger, value in
+                        store.update(item.id, trigger: trigger, value: value)
+                        editingID = nil
+                    }, onCancel: { editingID = nil })
+                    .id("snippet-editor-\(item.id)")
+                } else {
+                    SnippetDisplayRow(snippet: item, onEdit: {
+                        isAddingNew = false
+                        editingID = item.id
+                    }, onDelete: { store.delete(item.id) })
                 }
-            } else {
-                VStack(spacing: 0) {
-                    if isAddingNew {
-                        SnippetEditorRow(
-                            kind: kind,
-                            initialTrigger: "",
-                            initialValue: "",
-                            onSave: { trigger, value in
-                                let created = store.add(kind: kind)
-                                store.update(created.id, trigger: trigger, value: value)
-                                isAddingNew = false
-                            },
-                            onCancel: { isAddingNew = false }
-                        )
-                        .id("snippet-editor-new")
-                        if !items.isEmpty { Divider().background(FlowTheme.hairline) }
-                    }
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        if index > 0 { Divider().background(FlowTheme.hairline) }
-                        if editingID == item.id {
-                            SnippetEditorRow(
-                                kind: kind,
-                                initialTrigger: item.trigger,
-                                initialValue: item.value,
-                                onSave: { trigger, value in
-                                    store.update(item.id, trigger: trigger, value: value)
-                                    editingID = nil
-                                },
-                                onCancel: { editingID = nil }
-                            )
-                            .id("snippet-editor-\(item.id)")
-                        } else {
-                            SnippetDisplayRow(
-                                snippet: item,
-                                onEdit: {
-                                    isAddingNew = false
-                                    editingID = item.id
-                                },
-                                onDelete: { store.delete(item.id) }
-                            )
-                        }
-                    }
-                }
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(FlowTheme.subtleFill)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(FlowTheme.hairline, lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
         }
         // The header's Add button can't reach `editingID`; close any open row
@@ -92,8 +57,7 @@ struct SnippetsList: View {
     }
 }
 
-/// Flow-style display row: plain text, hover highlights the row and reveals
-/// edit/delete actions. Double-click also opens the editor.
+/// A saved entry. Its Edit and Delete show when the row is pointed at; a double-click edits too.
 private struct SnippetDisplayRow: View {
     let snippet: Snippet
     let onEdit: () -> Void
@@ -104,7 +68,7 @@ private struct SnippetDisplayRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Text(snippet.trigger.isEmpty ? "—" : snippet.trigger)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 13))
                 .foregroundStyle(FlowTheme.ink)
                 .lineLimit(1)
             if snippet.kind == .snippet {
@@ -118,14 +82,11 @@ private struct SnippetDisplayRow: View {
             }
             Spacer(minLength: 12)
             HStack(spacing: 4) {
-                RowIconButton(symbol: "pencil", action: onEdit)
-                RowIconButton(symbol: "trash", action: onDelete)
+                RowIconButton(symbol: "pencil", help: "Edit", action: onEdit)
+                RowIconButton(symbol: "trash", help: "Delete", action: onDelete)
             }
             .opacity(hovering ? 1 : 0)
         }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 46)
-        .background(hovering ? Color.white.opacity(0.05) : Color.clear)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2) { onEdit() }
@@ -167,8 +128,7 @@ private struct SnippetEditorRow: View {
         HStack(spacing: 10) {
             editorField(
                 kind == .snippet ? "Shortcut" : "Word or name",
-                text: $trigger,
-                weight: .medium
+                text: $trigger
             )
             .frame(maxWidth: kind == .snippet ? 170 : .infinity)
             .focused($focusedField, equals: .trigger)
@@ -184,21 +144,16 @@ private struct SnippetEditorRow: View {
                 Image(systemName: "arrow.right")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(FlowTheme.inkTertiary)
-                editorField("Expands to…", text: $value, weight: .regular)
+                editorField("Expands to…", text: $value)
                     .frame(maxWidth: .infinity)
                     .focused($focusedField, equals: .value)
                     .onSubmit { commit() }
             }
 
+            SecondaryButton(title: "Cancel", action: onCancel)
             SecondaryButton(title: "Save", action: commit)
                 .disabled(!canSave)
-                .opacity(canSave ? 1 : 0.45)
-
-            RowIconButton(symbol: "xmark", action: onCancel)
         }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 52)
-        .background(Color.white.opacity(0.05))
         .onAppear { focusedField = .trigger }
         .onExitCommand { onCancel() }
     }
@@ -211,11 +166,10 @@ private struct SnippetEditorRow: View {
         )
     }
 
-    private func editorField(_ placeholder: String, text: Binding<String>, weight: Font.Weight) -> some View {
+    private func editorField(_ placeholder: String, text: Binding<String>) -> some View {
         TextField(placeholder, text: text)
-            .textFieldStyle(.plain)
-            .font(.system(size: 13, weight: weight))
-            .padding(.vertical, 7)
-            .padding(.horizontal, 10)
+            .textFieldStyle(.roundedBorder)
+            .labelsHidden()
+            .font(.system(size: 13))
     }
 }

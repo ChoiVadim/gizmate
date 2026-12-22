@@ -188,16 +188,16 @@ private struct CloudAPIKeyPanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Connect \(providerName)")
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)
             Text(note)
-                .font(.system(size: 11.5))
+                .font(.system(size: 11))
                 .foregroundStyle(Color.white.opacity(0.66))
                 .fixedSize(horizontal: false, vertical: true)
 
             TextField("Paste your API key", text: $model.key)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -221,7 +221,7 @@ private struct CloudAPIKeyPanelView: View {
             HStack(spacing: 8) {
                 Button(action: { model.onGetKey() }) {
                     Text("Get a key…")
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 11))
                         .foregroundStyle(FlowTheme.accentBright)
                 }
                 .plainButton()
@@ -237,7 +237,7 @@ private struct CloudAPIKeyPanelView: View {
 
                 Button(action: { model.onCancel() }) {
                     Text("Cancel")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Color.white.opacity(0.85))
                         .padding(.vertical, 5)
                         .padding(.horizontal, 12)
@@ -247,7 +247,7 @@ private struct CloudAPIKeyPanelView: View {
 
                 Button(action: { model.onSave() }) {
                     Text("Save")
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Color.black.opacity(0.85))
                         .padding(.vertical, 5)
                         .padding(.horizontal, 14)
