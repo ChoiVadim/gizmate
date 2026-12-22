@@ -43,7 +43,7 @@ first launch, the way its maker uses them; [browse all of them](Sources/Gizmate/
 each a folder you can read.
 
 **17 of the 27 need no AI, no account and no key.** Explain, Rewrite, Reply, Ask
-and Live use a [model](#models), and so does Dictate before macOS 26. From macOS 26 it is free, on your Mac. Cloud, Saved Messages, Inbox and Generate
+and Live use a [model](#models). Dictate is free and runs on your Mac: before macOS 26 it downloads a speech model first. Cloud, Saved Messages, Inbox and Generate
 connect to a service you sign in to.
 
 **The ring**
@@ -160,6 +160,10 @@ in `~/Gizmos/README.md`, which Gizmate writes on every launch.
 Sign in with a plan you already pay for: Codex, Claude through your own
 `claude` command, or Gemini through `agy` (Antigravity). Or add an API key
 (OpenAI, Anthropic, Google, OpenRouter), or run models locally with Ollama.
+
+Dictate has its own list, in **Settings › Dictation**, free and on your Mac: what macOS 26
+has built in, Whisper, Parakeet, GigaAM (the best at Russian) and Cohere Transcribe (the best at Korean).
+Or OpenAI's, with a key.
 Each tool asks for a quick or a bigger model; choose both in Settings › Models.
 
 ## Install
@@ -188,7 +192,7 @@ and each asks when you first open it:
 | Changing tools by asking | Claude Code or Codex | **Home**: Install, then Sign in |
 | Cloud, and Gmail, Outlook, Slack, Instagram in Inbox | [Composio](https://composio.dev) | Press **Connect** in the tool, sign in to Composio in the browser and allow Gizmate, then sign in to the app itself |
 | Generate, Place Lookup | [treg](https://treg.to) | Press **Connect treg**, sign in with Google, GitHub or an emailed code, and allow Gizmate. Calls are paid from your treg balance |
-| Live, and Dictate before macOS 26 | OpenAI | Paste an API key when it asks. Paid per use |
+| Live | OpenAI | Paste an API key when it asks. Paid per use |
 | Saved Messages, Telegram in Inbox | Telegram | Scan the QR code with your phone |
 
 A small window beside the browser shows each step and closes by itself when it is done. Everything
@@ -230,8 +234,12 @@ is ported from [Orca](https://github.com/stablyai/orca) and
 [T3 Code](https://github.com/pingdotgg/t3code) (MIT), updates come from
 [Sparkle](https://github.com/sparkle-project/Sparkle), the permission guide from
 [PermissionGuide](https://github.com/fcjr/PermissionGuide), Telegram from
-[TDLib](https://github.com/tdlib/td), icons from [Phosphor](https://phosphoricons.com)
-(MIT).
+[TDLib](https://github.com/tdlib/td), speech to text from
+[transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT), icons from [Phosphor](https://phosphoricons.com)
+(MIT). The speech models you can download are their makers' own:
+[Whisper](https://huggingface.co/openai/whisper-large-v3-turbo) by OpenAI, [GigaAM](https://huggingface.co/ai-sage) (MIT),
+[Cohere Transcribe](https://huggingface.co/CohereLabs) (Apache 2.0), and
+[Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf), Moondream's version of NVIDIA's Parakeet (CC BY 4.0).
 
 <br>
 

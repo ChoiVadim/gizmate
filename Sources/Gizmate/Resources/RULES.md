@@ -20,9 +20,9 @@ in CLAUDE.md.
 
 ## Behaviour
 
-- Speech to text is free and on this Mac by default, in the language of the
-  keyboard; an OpenAI key is for those who have one, never a condition
-  (2026-12-22).
+- Speech to text is free and on this Mac by default; an OpenAI key is for
+  those who have one, never a condition. The person picks the model from a
+  short list, each there for what it is best at (2026-12-22).
 - Stop ends the model call itself, not only the wait for it: a page with a
   Stop button passes `llm` an AbortController's signal and aborts it, and no
   backup is asked after a Stop (2026-12-21).

@@ -1,6 +1,5 @@
 <script>
-// Speak, press again (or click the REC pill), and your words are typed where the caret is. Free, on this Mac's own
-// speech models (macOS 26), in the language of the keyboard. With an OpenAI key in Settings › Providers it hears any
-// language and types phrase by phrase.
+// Speak, press again (or click the REC pill), and your words are typed where the caret is. The model that hears
+// you is picked in Settings › Dictation: macOS's own, Whisper, Parakeet and others, free on this Mac, or OpenAI's.
 gizmate.dictate({ into: 'app' }).catch((e) => gizmate.toast(e.message)).finally(() => gizmate.close());
 </script>

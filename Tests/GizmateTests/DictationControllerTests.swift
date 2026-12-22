@@ -162,16 +162,16 @@ final class DictationControllerTests: XCTestCase {
             XCTAssertNil(key)
             started.fulfill()
             return {}
-        }, hearsHere: true)
-        here.onMissingAPIKey = { asked += 1 }
+        }, hearsHere: { true })
+        here.onNoModel = { asked += 1 }
         here.start(apiKey: "")
         await fulfillment(of: [started], timeout: 2)
         XCTAssertEqual(asked, 0)
         here.cancel()
 
         let older = DictationController(requestAuthorization: { true }, recordingStarter: { _, _, _ in XCTFail("must not start"); return {} },
-                                        hearsHere: false)
-        older.onMissingAPIKey = { asked += 1 }
+                                        hearsHere: { false })
+        older.onNoModel = { asked += 1 }
         let heard = await older.dictate(apiKey: nil)
         XCTAssertNil(heard)
         XCTAssertEqual(asked, 1)
@@ -185,7 +185,7 @@ final class DictationControllerTests: XCTestCase {
             phrase = say
             started.fulfill()
             return {}
-        }, hearsHere: true)
+        }, hearsHere: { true })
         let task = Task { await controller.dictate(apiKey: nil) }
         await fulfillment(of: [started], timeout: 2)
         controller.drain = {

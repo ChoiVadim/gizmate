@@ -36,23 +36,33 @@ extension GizmateApp {
         ToastHUD.shared.show(text: "Writing in \(next.displayName)")
     }
 
-    /// On the person's OpenAI key when there is one, else on this Mac's own speech models (macOS 26).
-    /// The key window opens only on an older macOS.
+    /// On the speech model picked in Settings › Dictation (`SpeechSource`): only OpenAI's needs the key.
     @MainActor
     func toggleDictation() {
-        dictationController.toggle(apiKey: KeychainStore.apiKey(for: .openAI))
+        dictationController.toggle(apiKey: SpeechSource.current == .openAI ? KeychainStore.apiKey(for: .openAI) : nil)
     }
 
     /// The same mic, collected into a string instead of typed into the front
     /// app: a `.dictation` gizmo's one input. nil when nothing was said, or when
-    /// the key or the mic permission is missing — the controller's own alerts
+    /// a model or the mic permission is missing — the controller's own alerts
     /// have already explained which.
     @MainActor
     func dictateToolInput() async -> String? {
-        await dictationController.dictate(apiKey: KeychainStore.apiKey(for: .openAI))
+        await dictationController.dictate(apiKey: SpeechSource.current == .openAI ? KeychainStore.apiKey(for: .openAI) : nil)
     }
 
-    /// Dictation and Live run on OpenAI's voice models: with no key the key window opens right there, saying
+    /// Only before macOS 26, which has models of its own, or in a language those lack.
+    @MainActor
+    func offerSpeechModel() async {
+        let answer = await GizmateAlertController(
+            title: "Dictate needs a speech model",
+            message: "Download a free one that runs on this Mac, or use an OpenAI key. You choose it once.",
+            primaryButtonTitle: "Choose Model…", secondaryButtonTitle: "Not Now"
+        ).present()
+        if answer == .alertFirstButtonReturn { presentMainWindow(section: .dictation) }
+    }
+
+    /// Live runs on OpenAI's voice models: with no key the key window opens right there, saying
     /// so, and the feature goes on once one is saved.
     @MainActor
     func askOpenAIKey(for feature: String) async -> String? {

@@ -5,14 +5,15 @@ import Foundation
 /// Plain dictation: mic → speech to text → the words are typed into
 /// whatever field holds the caret (⌘V paste, like the rewrite/replace flow).
 /// With an OpenAI key its realtime model hears any language and types phrase by
-/// phrase. Without one this Mac's own does it free (`LocalTranscription`).
+/// phrase. Otherwise a model on this Mac does it free: macOS's own or a
+/// downloaded one (`SpeechSource`).
 /// A small floating REC pill shows elapsed time; clicking it stops. The
 /// user's clipboard is snapshotted once at start and restored after stop.
 @MainActor
 final class DictationController: NSObject {
     private(set) var isRunning = false
 
-    var onMissingAPIKey: (() -> Void)?
+    var onNoModel: (() -> Void)?
     var onMicrophonePermissionDenied: (() -> Void)?
 
     private var mic: MicrophoneCapture?
@@ -49,13 +50,13 @@ final class DictationController: NSObject {
 
     private let requestAuthorization: @MainActor () async -> Bool
     private let recordingStarter: RecordingStarter?
-    private let hearsHere: Bool
+    private let hearsHere: () -> Bool
 
     /// Whether this macOS has speech models of its own to offer.
     nonisolated static var macOSHears: Bool { if #available(macOS 26.0, *) { true } else { false } }
 
     init(requestAuthorization: @escaping @MainActor () async -> Bool = { await MicrophoneCapture.requestAuthorization() },
-         recordingStarter: RecordingStarter? = nil, hearsHere: Bool = DictationController.macOSHears) {
+         recordingStarter: RecordingStarter? = nil, hearsHere: @escaping () -> Bool = { ![nil, .openAI].contains(SpeechSource.current) }) {
         self.hearsHere = hearsHere
         self.requestAuthorization = requestAuthorization
         self.recordingStarter = recordingStarter
@@ -95,8 +96,8 @@ final class DictationController: NSObject {
     private func start(apiKey: String?, requestID: UUID, cancellation: CancellationFlag? = nil) {
         generation = requestID
         let apiKey = apiKey?.isEmpty == false ? apiKey : nil
-        guard apiKey != nil || hearsHere else {
-            onMissingAPIKey?()
+        guard apiKey != nil || hearsHere() else {
+            onNoModel?()
             finish(requestID: requestID, cancelled: true)
             return
         }
@@ -124,7 +125,7 @@ final class DictationController: NSObject {
                 // A starter may synchronously fail before returning its cleanup.
                 if self.generation == requestID { self.recordingCleanup = cleanup }
                 else { cleanup() }
-            } else if apiKey == nil, #available(macOS 26.0, *) {
+            } else if apiKey == nil {
                 self.startLocalRecording(requestID: requestID, onPhrase: onPhrase, onFailure: onFailure)
             } else if let apiKey {
                 self.startNativeRecording(apiKey: apiKey, requestID: requestID, cancellation: cancellation, onPhrase: onPhrase, onFailure: onFailure)
@@ -150,27 +151,22 @@ final class DictationController: NSObject {
         showRecording(requestID)
     }
 
-    @available(macOS 26.0, *)
     private func startLocalRecording(requestID: UUID, onPhrase: @escaping @MainActor (String) -> Void,
                                      onFailure: @escaping @MainActor () -> Void) {
         recordingCleanup = { ToastHUD.shared.release() }
         Task { @MainActor [weak self] in
-            guard let locale = await LocalTranscription.locale() else {
-                guard self?.generation == requestID else { return }
-                self?.onMissingAPIKey?()
-                return onFailure()
-            }
-            let language = LocalTranscription.name(locale)
             do {
-                let session = try await LocalTranscriptionSession(LocalTranscription.transcriber(locale) {
-                    ToastHUD.shared.show(text: "Getting \(language) ready, the first time only…", held: true)
-                })
+                guard let (session, hearing) = try await Self.openLocalSession() else {
+                    guard self?.generation == requestID else { return }
+                    self?.onNoModel?()
+                    return onFailure()
+                }
                 // Pressed again while the language was on its way.
-                guard let self, self.generation == requestID else { return }
+                guard let self, self.generation == requestID else { return session.cancel() }
                 session.onPhrase = onPhrase
                 session.onFailed = { ToastHUD.shared.show(text: $0); onFailure() }
                 session.start()
-                self.recordingCleanup = { session.cancel() }
+                self.recordingCleanup = { session.cancel(); ToastHUD.shared.release() }
                 self.drain = { await session.finish() }
                 let mic = MicrophoneCapture()
                 mic.onBuffer = { session.append($0) }
@@ -179,14 +175,25 @@ final class DictationController: NSObject {
                 mic.start()
                 guard self.generation == requestID else { return }
                 self.showRecording(requestID)
-                // It hears one language, so it says which.
-                ToastHUD.shared.show(text: "Dictating in \(language)")
+                if let hearing { ToastHUD.shared.show(text: hearing) }
             } catch {
                 guard self?.generation == requestID else { return }
-                ToastHUD.shared.show(text: "\(language) dictation is not ready: \(error.localizedDescription)")
+                ToastHUD.shared.show(text: "Dictation is not ready: \(error.localizedDescription)")
                 onFailure()
             }
         }
+    }
+
+    /// The model picked in Settings, or macOS's own, with what to say about it. nil when neither can hear this person.
+    private static func openLocalSession() async throws -> (LocalSpeechSession, String?)? {
+        if case .model(let model) = SpeechSource.current { return (ModelTranscriptionSession(model), nil) }
+        guard #available(macOS 26.0, *), let locale = await LocalTranscription.locale() else { return nil }
+        let language = LocalTranscription.name(locale)
+        let session = try await LocalTranscriptionSession(LocalTranscription.transcriber(locale) {
+            ToastHUD.shared.show(text: "Getting \(language) ready, the first time only…", held: true)
+        })
+        // It hears one language, so it says which.
+        return (session, "Dictating in \(language)")
     }
 
     private func showRecording(_ requestID: UUID) {
@@ -207,9 +214,13 @@ final class DictationController: NSObject {
         mic?.stop()
         pill?.orderOut(nil)
         Task { await drain(); finish(requestID: generation, cancelled: false) }
-        // A model that never answers must not hold the tool that is waiting.
+        // A long recording takes a big model a while, so it says so.
+        let recorded = startedAt.map { Date().timeIntervalSince($0) } ?? 0
         Task {
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .seconds(0.6))
+            if self.generation == generation { ToastHUD.shared.show(text: "Writing it down…", held: true) }
+            // One that never answers must not hold the tool that is waiting.
+            try? await Task.sleep(for: .seconds(30 + 3 * recorded))
             finish(requestID: generation, cancelled: false)
         }
     }

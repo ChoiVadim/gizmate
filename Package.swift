@@ -23,6 +23,12 @@ let package = Package(
         .package(url: "https://github.com/Swiftgram/TDLibFramework.git", exact: "1.8.71-96f502d3"),
     ],
     targets: [
+        // transcribe.cpp (MIT), the speech engine of the Handy app: Whisper, Parakeet and others for Dictate.
+        .binaryTarget(
+            name: "CTranscribe",
+            url: "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/TranscribeCpp.xcframework.zip",
+            checksum: "f28118bb9223a5165319fff039af5ba0c8d645b55840ea9644c7d9ca88363ccd"
+        ),
         .target(
             name: "GizmateNowPlaying",
             path: "Sources/GizmateNowPlaying",
@@ -39,7 +45,8 @@ let package = Package(
             dependencies: [
                 .product(name: "Sparkle", package: "Sparkle"),
                 .product(name: "PermissionGuide", package: "PermissionGuide"),
-                .product(name: "TDLibFramework", package: "TDLibFramework")
+                .product(name: "TDLibFramework", package: "TDLibFramework"),
+                "CTranscribe"
             ],
             resources: [
                 .process("Resources"),

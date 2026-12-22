@@ -73,10 +73,58 @@ enum LocalTranscription {
     }
 }
 
-/// One dictation: sound in, words out, most of them when it finishes. Asking for them at every pause
+/// One dictation heard on this Mac: sound in, words out, most of them when it finishes.
+protocol LocalSpeechSession: AnyObject, Sendable {
+    var onPhrase: (@MainActor (String) -> Void)? { get set }
+    var onFailed: (@MainActor (String) -> Void)? { get set }
+    func start()
+    func append(_ buffer: AVAudioPCMBuffer)
+    /// What was said last is still being heard when the person stops, so this returns once it has come out.
+    func finish() async
+    func cancel()
+}
+
+/// A downloaded model, which hears the whole recording at once. The file opens while the person is still talking.
+final class ModelTranscriptionSession: LocalSpeechSession, @unchecked Sendable {
+    var onPhrase: (@MainActor (String) -> Void)?
+    var onFailed: (@MainActor (String) -> Void)?
+
+    static let sound = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
+    private let engine: Task<SpeechEngine, Error>
+    private let converter = PCM16Downsampler(target: sound)
+    private let lock = NSLock()
+    private var samples: [Float] = []
+
+    init(_ model: SpeechModel) {
+        let file = model.url
+        engine = Task.detached(priority: .userInitiated) { try SpeechEngine(file) }
+    }
+
+    func start() {}
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        guard let converted = try? converter.convert(buffer), let channel = converted.floatChannelData?[0] else { return }
+        lock.withLock { samples.append(contentsOf: UnsafeBufferPointer(start: channel, count: Int(converted.frameLength))) }
+    }
+
+    func finish() async {
+        do {
+            let heard = try await engine.value.transcribe(lock.withLock { samples })
+            for piece in heard { await onPhrase?(piece.text) }
+        } catch {
+            await onFailed?(error.localizedDescription)
+        }
+    }
+
+    func cancel() {
+        Task { [engine] in try? await engine.value.cancel() }
+    }
+}
+
+/// macOS's own models. Asking for them at every pause
 /// (`finalize(through:)`, tried 2026-12-22) costs the full stops and capitals between sentences.
 @available(macOS 26.0, *)
-final class LocalTranscriptionSession: @unchecked Sendable {
+final class LocalTranscriptionSession: LocalSpeechSession, @unchecked Sendable {
     var onPhrase: (@MainActor (String) -> Void)?
     var onFailed: (@MainActor (String) -> Void)?
 
@@ -117,7 +165,6 @@ final class LocalTranscriptionSession: @unchecked Sendable {
         input.yield(AnalyzerInput(buffer: converted))
     }
 
-    /// What was said last is still being heard when the person stops, so this returns once it has come out.
     func finish() async {
         input.finish()
         try? await analyzer.finalizeAndFinishThroughEndOfInput()

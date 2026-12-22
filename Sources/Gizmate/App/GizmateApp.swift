@@ -46,7 +46,7 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     var globalHotKeys: [GlobalHotKey] = []
     lazy var dictationController: DictationController = {
         let controller = DictationController()
-        controller.onMissingAPIKey = { [weak self] in Task { @MainActor in if await self?.askOpenAIKey(for: "Dictation") != nil { self?.toggleDictation() } } }
+        controller.onNoModel = { [weak self] in Task { @MainActor in await self?.offerSpeechModel() } }
         controller.onMicrophonePermissionDenied = { [weak self] in self?.presentMicrophonePermissionAlert() }
         return controller
     }()

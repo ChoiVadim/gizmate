@@ -72,7 +72,8 @@ extension WebGizmoAssets {
       or one of `available`, and thinking; each job's read-only `order` is what a
       call tries, with why a model is skipped; `backups` is `on` and the `order`
       of sources, each {source, on: true or false}; a source left out keeps its
-      switch), providers (openCode needs no key: installed is "signed in"), shortcuts
+      switch; `speech` is the model that hears dictation: one of its `available`,
+      downloaded first when it is not in `ready`), providers (openCode needs no key: installed is "signed in"), shortcuts
       (each gizmo's key by its id, and the app's own `ring`, `invisibility`,
       `writingLanguage`; written like ⌃⌥E, ⌥Space, ⌘⌘ for a double tap, Mouse 4,
       3-finger tap; null for none), style per app category, apps per category
@@ -603,8 +604,8 @@ extension WebGizmoAssets {
     confirm({title, text?, button, destructive?}): Promise<boolean>   // macOS's alert before what cannot be undone ("Delete 3
         // Messages?", "You can't undo this.", button 'Delete', destructive: true makes it red); false on Cancel and in a preview.
         // Only for the irreversible: what goes to a trash just goes, and says so
-    dictate(): Promise<string | null>             // speech to text, returned; free on this Mac (macOS 26) in the
-        //   keyboard's language, or in any language on the person's OpenAI key when they have one
+    dictate(): Promise<string | null>             // speech to text, returned; on the speech
+        //   model picked in Settings › Dictation (models.speech in settings.json), most of them free and on this Mac
     pickFiles({multiple?, folders?, files?, types?: ['png'], message?, prompt?}?): Promise<string[]>
     readPage(): Promise<{app, title, url, text}>  // the page open in the browser in front
         // asks the person once before page contents go to a cloud model
@@ -657,8 +658,8 @@ extension WebGizmoAssets {
         //   Reply: Writing language), 'read' for an answer to them (Explain: Reading language). Refer to "the target
         //   language" in system rather than naming one
     transcribe(path, {language?: 'ko', timestamps?: true, local?: true}?): Promise<{text, seconds, segments?: [{start, end, text}]}>
-        // any audio or video file, any length, on the person's OpenAI key, or free on this Mac (macOS 26)
-        //   without one or with local; on this Mac pass language, or it takes the keyboard's; start and end in seconds (for subtitles)
+        // any audio or video file, any length, on the same speech model as dictate; local keeps it off
+        //   OpenAI. Pass language when you know it: macOS's own model takes the keyboard's otherwise; start and end in seconds (for subtitles)
     text.clean(answer): Promise<string>           // the cleanup every Gizmate answer gets (no em dashes...)
     text.unwrap(selection): Promise<string>       // joins hard-wrapped lines of selected prose
     markdown(text): string                        // model Markdown as HTML, synchronous

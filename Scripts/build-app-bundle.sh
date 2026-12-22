@@ -162,6 +162,14 @@ for component in \
 done
 codesign --force --sign "$SIGN_IDENTITY" --options runtime "$CONTENTS_DIR/Frameworks/Sparkle.framework"
 
+# The speech models' engine (transcribe.cpp), a SwiftPM binary like Sparkle.
+SPEECH_FRAMEWORK="$(find "$ROOT/.build/artifacts" -path '*macos-arm64_x86_64/CTranscribe.framework' -type d | head -n1)"
+[ -n "$SPEECH_FRAMEWORK" ] || { echo "CTranscribe.framework not found under .build/artifacts" >&2; exit 1; }
+rm -rf "$CONTENTS_DIR/Frameworks/CTranscribe.framework"
+cp -R "$SPEECH_FRAMEWORK" "$CONTENTS_DIR/Frameworks/CTranscribe.framework"
+xattr -cr "$CONTENTS_DIR/Frameworks/CTranscribe.framework"
+codesign --force --sign "$SIGN_IDENTITY" --options runtime "$CONTENTS_DIR/Frameworks/CTranscribe.framework"
+
 # /usr/bin/perl loads this to read the system's Now Playing (Sources/GizmateNowPlaying);
 # MediaComponent looks for it in Frameworks.
 NOW_PLAYING_LIB="$(dirname "$BINARY_PATH")/libGizmateNowPlaying.dylib"

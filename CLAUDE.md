@@ -123,6 +123,10 @@ are gone, and nothing should be built that brings them back.
   - **A new Mac answers at once** (Vadim, 2026-12-22): Codex, then Claude Code, when either is signed in. With
     neither, the first press of a tool that needs a model offers OpenCode's free ones (`offerFreeModel`), one
     button that downloads it, says where the text goes, and lets the tool go on. Never installed unasked.
+  - **Speech to text** is `SpeechSource` (`Live/SpeechModels.swift`, Settings › Dictation): macOS 26's own
+    models, a downloaded one, or the person's OpenAI key. Downloaded ones run on transcribe.cpp (`SpeechEngine`),
+    pinned by revision and SHA-256; adding one is a line in `SpeechModel.all`, for something the list lacks.
+    To check them, put the files in `SpeechModels/` of the support folder on the mini and run `LocalTranscriptionTests`.
   - Settings › Providers shows every source in three cards by cost
     (Subscriptions; Free: Ollama on this Mac, Ollama Cloud, OpenCode; API keys:
     OpenAI, Anthropic, Gemini, OpenRouter), nothing behind "Advanced".

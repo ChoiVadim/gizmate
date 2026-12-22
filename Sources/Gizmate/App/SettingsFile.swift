@@ -98,6 +98,9 @@ final class SettingsFile {
             "available": Self.usableModels(app),
             "backups": ["on": ModelBackups.enabled,
                         "order": ModelBackups.list.map { ["source": $0.source.rawValue, "on": $0.on] }],
+            // `ready` is read-only: what can hear now. Another of `available` is downloaded when it is written here.
+            "speech": ["model": SpeechSource.current?.id ?? "none", "available": SpeechSource.all.map(\.id),
+                       "ready": SpeechSource.all.filter(\.isReady).map(\.id)],
         ]
         for (name, scope) in Self.scopes {
             // `order` is read-only: the models a call tries, as Settings › Models shows them.
@@ -219,6 +222,14 @@ final class SettingsFile {
                 if let level = ThinkingLevel(rawValue: raw) { app.performSettingsIntent(.setThinkingLevel(level, scope)) }
                 else { choice("models.\(name).thinking", raw, ThinkingLevel.allCases.map(\.rawValue)) }
             }
+        }
+
+        if let id = (models["speech"] as? [String: Any])?["model"] as? String, id != SpeechSource.current?.id ?? "none" {
+            if let source = SpeechSource.all.first(where: { $0.id == id }) {
+                if case .model = source { SpeechModels.shared.use(source) }
+                else if source.isReady { SpeechModels.shared.use(source) }
+                else { problems.append("models.speech.model: \(id == "mac" ? "mac needs macOS 26" : "openai needs an openAI key in providers first").") }
+            } else { choice("models.speech.model", id, SpeechSource.all.map(\.id)) }
         }
 
         if let backups = models["backups"] as? [String: Any] {

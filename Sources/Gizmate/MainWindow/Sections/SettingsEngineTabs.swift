@@ -10,6 +10,63 @@ struct ModelsPage: View {
     }
 }
 
+/// Who writes down what is said, one of a short list. Downloads happen here, and a downloaded model is used at once.
+/// A page of its own: under the jobs and backups on Models nobody would find it.
+struct DictationPage: View {
+    @EnvironmentObject var bridge: GizmateSettingsBridge
+    @ObservedObject private var models = SpeechModels.shared
+    // Watched so an agent's settings.json edit shows at once.
+    @AppStorage(SpeechSource.pickKey) private var pick = ""
+
+    var body: some View {
+        let current = SpeechSource.current
+        let here = SpeechSource.all.filter { $0 != .openAI && ($0 != .mac || $0.isReady) }
+        SettingsForm(title: "Dictation", subtitle: "Which model turns your voice into text.") {
+            Section { ForEach(here, id: \.id) { row($0, inUse: $0 == current) } } header: {
+                SectionTitle("On this Mac", "Free. What you say never leaves it.")
+            }
+            Section { row(.openAI, inUse: current == .openAI) } header: { SectionTitle("API key", "Paid per use.") }
+        }
+    }
+
+    @ViewBuilder private func row(_ source: SpeechSource, inUse: Bool) -> some View {
+        switch source {
+        case .mac:
+            SourceRow(state: inUse ? .ready : .off, title: "Built into macOS", status: "The language of your keyboard · Nothing to download") {
+                choice(source, inUse: inUse)
+            }
+        case .openAI:
+            SourceRow(state: inUse ? .ready : .off, title: "OpenAI", status: "Any language, typed as you speak") {
+                if source.isReady { choice(source, inUse: inUse) }
+                else { SecondaryButton(title: "Add Key…") { bridge.perform(.signInCloud(.openAI)) } }
+            }
+        case .model(let model):
+            let part = models.progress[model.id]
+            let size = model.bytes.formatted(.byteCount(style: .file))
+            SourceRow(state: part != nil ? .busy : models.problems[model.id] != nil ? .problem : inUse ? .ready : .off, title: model.name,
+                      status: part.map { "Downloading \(Int($0 * 100))% of \(size)" } ?? models.problems[model.id] ?? "\(model.about) · \(size)") {
+                if part != nil {
+                    SecondaryButton(title: "Cancel") { models.cancel(model) }
+                } else if source.isReady {
+                    choice(source, inUse: inUse)
+                    MoreMenu(title: model.name) {
+                        Link("About This Model", destination: model.page)
+                        Divider()
+                        Button("Delete Download", role: .destructive) { models.delete(model) }
+                    }
+                } else {
+                    SecondaryButton(title: "Download") { models.use(source) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func choice(_ source: SpeechSource, inUse: Bool) -> some View {
+        if inUse { Text("In use").font(.system(size: 13)).foregroundStyle(FlowTheme.inkSecondary) }
+        else { SecondaryButton(title: "Use") { models.use(source) } }
+    }
+}
+
 /// Where those models come from, every one in sight: what the person pays for,
 /// what costs nothing, what bills per use. Then the services tools use, which
 /// are not models. Every programmatic "set up a provider" jump lands here.

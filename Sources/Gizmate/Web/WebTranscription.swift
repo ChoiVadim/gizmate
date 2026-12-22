@@ -1,17 +1,18 @@
 import AVFoundation
 import Foundation
 
-/// `gizmate.transcribe`: an audio or video file, any length, as text: through
-/// the person's OpenAI key (the one dictation already uses), or free on this
-/// Mac without one, or when `local` asks for it. For OpenAI the file is cut
-/// into 20-minute M4A pieces so each stays under the upload limit.
+/// `gizmate.transcribe`: an audio or video file, any length, as text, on the
+/// speech model Dictate uses (`SpeechSource`), or on this Mac when `local`
+/// asks for it. For OpenAI the file is cut into 20-minute M4A pieces so each
+/// stays under the upload limit.
 enum WebTranscription {
     static let piece: Double = 20 * 60
 
     static func transcribe(_ url: URL, language: String?, timestamps: Bool, local: Bool = false) async throws -> [String: Any] {
-        let key = local ? "" : KeychainStore.apiKey(for: .openAI) ?? ""
-        if key.isEmpty, !DictationController.macOSHears {
-            throw WebGizmo.Problem("transcribe runs on this Mac from macOS 26. Before that it needs an OpenAI API key in Settings › Providers")
+        let source = local && SpeechSource.current == .openAI
+            ? SpeechSource.choose(pick: nil) { $0 != .openAI && $0.isReady } : SpeechSource.current
+        guard let source else {
+            throw WebGizmo.Problem("transcribe needs a speech model: download a free one in Settings › Dictation")
         }
         let asset = AVURLAsset(url: url)
         let seconds = (try? await asset.load(.duration).seconds) ?? 0
@@ -19,11 +20,18 @@ enum WebTranscription {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
 
-        if key.isEmpty, #available(macOS 26.0, *) {
-            let file = folder.appending(path: "sound.m4a")
-            try await export(asset, to: file, from: 0, length: seconds)
+        if source != .openAI {
             let heard: [(start: Double, end: Double, text: String)]
-            do { heard = try await LocalTranscription.transcribe(file, language: language) } catch {
+            do {
+                if case .model(let model) = source {
+                    let samples = try await samples(asset)
+                    heard = try await Task.detached { try SpeechEngine(model.url) }.value.transcribe(samples, language: language, times: timestamps)
+                } else if #available(macOS 26.0, *) {
+                    let file = folder.appending(path: "sound.m4a")
+                    try await export(asset, to: file, from: 0, length: seconds)
+                    heard = try await LocalTranscription.transcribe(file, language: language)
+                } else { heard = [] }
+            } catch let problem as WebGizmo.Problem { throw problem } catch {
                 throw WebGizmo.Problem("transcribe: \(error.localizedDescription)")
             }
             var out: [String: Any] = ["text": heard.map(\.text).joined(separator: " "), "seconds": seconds]
@@ -31,6 +39,7 @@ enum WebTranscription {
             return out
         }
 
+        let key = KeychainStore.apiKey(for: .openAI) ?? ""
         var parts: [(file: URL, offset: Double)] = []
         if seconds.isFinite, seconds > 0, (try? await asset.loadTracks(withMediaType: .audio).isEmpty) == false {
             var start = 0.0
@@ -57,6 +66,28 @@ enum WebTranscription {
         var out: [String: Any] = ["text": text.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines), "seconds": seconds]
         if timestamps { out["segments"] = segments }
         return out
+    }
+
+    /// The whole sound as a downloaded model takes it. About 4 MB a minute.
+    private static func samples(_ asset: AVAsset) async throws -> [Float] {
+        guard let track = try? await asset.loadTracks(withMediaType: .audio).first, let reader = try? AVAssetReader(asset: asset) else {
+            throw WebGizmo.Problem("transcribe: this file's sound cannot be read")
+        }
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false,
+        ])
+        reader.add(output)
+        reader.startReading()
+        var samples: [Float] = []
+        while let buffer = output.copyNextSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+            var chunk = [Float](repeating: 0, count: CMBlockBufferGetDataLength(block) / MemoryLayout<Float>.size)
+            CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: chunk.count * MemoryLayout<Float>.size, destination: &chunk)
+            samples += chunk
+        }
+        if let error = reader.error { throw WebGizmo.Problem("transcribe: \(error.localizedDescription)") }
+        return samples
     }
 
     private static func export(_ asset: AVAsset, to file: URL, from start: Double, length: Double) async throws {
