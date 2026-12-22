@@ -363,7 +363,7 @@ extension CloudProvider {
     var hasCredentials: Bool {
         switch self {
         case .openAICodex:
-            return KeychainStore.codexCredentials() != nil
+            return KeychainStore.codexCredentials() != nil || CodexCLI.credentials != nil
         case .anthropicClaudeCode, .antigravity, .openCode:
             return CLIStatus.isSignedIn(self)
         case .openAI, .anthropic, .gemini, .openRouter:

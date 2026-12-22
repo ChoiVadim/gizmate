@@ -198,6 +198,16 @@ final class CLIStatus: ObservableObject {
             set(.antigravity, await agy)
             set(.openCode, await openCode)
         }
+        // Codex's own login, unless the person signed in to Gizmate itself.
+        guard KeychainStore.codexCredentials() == nil else { return }
+        Task {
+            let had = CodexCLI.credentials != nil
+            let has = await CodexCLI.borrow() != nil
+            guard had != has || states[.openAICodex] == nil else { return }
+            set(.openAICodex, has ? .signedIn : .signedOut)
+            if has { await CodexModelDiscovery.refreshFromAPI() }
+            NotificationCenter.default.post(name: .codexModelsUpdated, object: nil)
+        }
     }
 
     func set(_ provider: CloudProvider, _ state: State) {

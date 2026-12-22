@@ -152,7 +152,9 @@ in CLAUDE.md.
   order on Settings › Models, says in a toast which one answered, and shows that
   order with each model's live status (2026-12-21). Paid keys and OpenCode's
   free models become backups only once connected in Gizmate (a key saved, OpenCode
-  installed here); one already on this Mac stays off (DESIGN.md 14).
+  installed here); one already on this Mac stays off (DESIGN.md 14). Codex and
+  Claude Code signed in on this Mac are used from the first launch, with no
+  second sign-in; with neither, the first press offers a free model (2026-12-22).
 - Settings › Voice reaches a model through `llm`'s `voice`: 'write' for the
   person's own message (Rewrite answers in the Writing language, Korean when
   that is set), 'read' for an answer to them. Never glue `context()` pieces

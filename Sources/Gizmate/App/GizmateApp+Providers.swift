@@ -8,6 +8,15 @@ extension GizmateApp {
         switch provider {
         case .openAICodex:
             Task { @MainActor in
+                // Codex on this Mac is signed in already: that is the login, with nothing to type.
+                CodexCLI.declined = false
+                if !had, await CodexCLI.borrow() != nil {
+                    CLIStatus.shared.set(.openAICodex, .signedIn)
+                    self.connected(.openAICodex, first: true)
+                    self.bootstrap.refresh()
+                    self.mainWindowController?.bridge.refreshFromHost()
+                    return onSave(true)
+                }
                 self.isCloudSignInActive = true
                 let outcome = await CodexLoginAlert.present()
                 self.isCloudSignInActive = false
@@ -52,7 +61,9 @@ extension GizmateApp {
             guard response == .alertFirstButtonReturn else { return }
 
             switch provider {
-            case .openAICodex: KeychainStore.setCodexCredentials(nil)
+            case .openAICodex:
+                KeychainStore.setCodexCredentials(nil)
+                CodexCLI.declined = true
             case .anthropicClaudeCode: await ClaudeCLI.signOut()
             case .antigravity: await AntigravityCLI.signOut()
             default: KeychainStore.setAPIKey(nil, for: provider)
@@ -155,6 +166,35 @@ extension GizmateApp {
         }
     }
 
+}
+
+extension GizmateApp {
+    private static var freeOffer: Task<Bool, Never>?
+
+    /// A tool was pressed and nothing on this Mac can answer it: OpenCode's free models, one button away, and the
+    /// tool goes on. Asked and never done unseen: it installs a program, and what the person selects leaves the Mac.
+    @MainActor
+    func offerFreeModel() async -> Bool {
+        if let asked = Self.freeOffer { return await asked.value }
+        let offer = Task { @MainActor in
+            let installed = CLIStatus.shared.state(.openCode) == .signedIn
+            let answer = await GizmateAlertController(
+                title: "Start with a free model?",
+                message: "Gizmate found no Claude Code, Codex or other AI on this Mac. OpenCode's free models need no account."
+                    + (installed ? "" : " It is one download.") + " What you select goes to OpenCode's servers.",
+                primaryButtonTitle: "Start Free",
+                secondaryButtonTitle: "Not Now"
+            ).present()
+            guard answer == .alertFirstButtonReturn else { return false }
+            if !installed { ToastHUD.shared.show(text: "Getting OpenCode ready…") }
+            guard await connectCLI(.openCode) else { return false }
+            ModelBackups.turnOn(.openCode)
+            return modelSteps(for: .fast).contains(where: \.ready)
+        }
+        Self.freeOffer = offer
+        defer { Self.freeOffer = nil }
+        return await offer.value
+    }
 }
 
 extension CloudProvider {

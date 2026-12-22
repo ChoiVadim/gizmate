@@ -318,6 +318,11 @@ struct ModelStep: Identifiable, Equatable {
     var ready: Bool { blocker == nil }
 }
 
+/// Nothing on this Mac can answer yet: no plan, no key, no local model.
+struct NoModelError: LocalizedError {
+    var errorDescription: String? { "Connect an AI model first, in Settings › Providers." }
+}
+
 /// A call none of the job's models answered; it reads as the first failure, and
 /// carries the whole trace for Settings' Try and the gizmo's log.
 struct ModelChainError: LocalizedError {
@@ -417,6 +422,7 @@ extension GizmateApp {
     @MainActor
     func providerUnavailable(_ provider: CloudProvider) -> String? {
         guard !provider.hasCredentials else { return nil }
+        if provider == .openAICodex, CodexCLI.isChecking { return nil }
         guard provider.runsThroughCLI else { return provider.usesOAuth ? "Signed out" : "No key" }
         switch CLIStatus.shared.state(provider) {
         case .notInstalled: return "Not installed"
@@ -431,10 +437,16 @@ extension GizmateApp {
     /// `pretendFirstFails` is Settings' "Try a backup".
     @MainActor
     func completeWithBackups(_ scope: ModelUseScope, system: String, prompt: String, images: [ImageInput] = [],
-                             thinking: ThinkingLevel? = nil, pretendFirstFails: Bool = false,
+                             thinking: ThinkingLevel? = nil, picturesOptional: Bool = false, pretendFirstFails: Bool = false,
                              onPartial: @escaping (String) -> Void = { _ in }) async throws -> (text: String, attempts: [ModelAttempt]) {
         let pictures = !images.isEmpty
         let steps = modelSteps(for: scope, images: pictures)
+        // Ask sends the screen with every question, "hi" too: a model that only reads text answers without it, and says so.
+        if pictures, picturesOptional, !steps.contains(where: \.ready), let blind = modelSteps(for: scope).first(where: \.ready)?.model {
+            if ModelHealth.shared.tell("\(blind.id)|no pictures") { ToastHUD.shared.show(text: "\(blind.shortName) can't see pictures. It answered without your screen.") }
+            return try await completeWithBackups(scope, system: system + "\n\nNo screenshot reached you: you cannot see pictures. If the question is about the screen, say that in one sentence and that Settings › Models has models that can.",
+                                                 prompt: prompt, thinking: thinking, onPartial: onPartial)
+        }
         // Nothing ready: a model held back only by a recent failure is asked anyway,
         // since its rest can outlast a login fixed in Terminal.
         let forced = steps.contains(where: \.ready) ? nil
@@ -494,10 +506,13 @@ extension GizmateApp {
         }
         // Nothing set up at all (a new install): say that, not which of the default models is signed out.
         if firstError == nil, steps.first?.picked != true, steps.allSatisfy({ modelUnavailable($0.model, images: false) != nil }) {
-            throw ModelChainError(attempts: attempts, first: CLIError("Connect an AI model first, in Settings › Providers."))
+            throw ModelChainError(attempts: attempts, first: NoModelError())
         }
         let none = steps.first?.blocker.map { "\(steps[0].model.shortName): \($0)." } ?? "No model is ready."
-        throw ModelChainError(attempts: attempts, first: firstError ?? CLIError("\(none) Connect one on Settings › Providers."))
+        let blind = pictures && steps.first?.model.supportsImages == false && steps.first.map { modelUnavailable($0.model, images: false) == nil } == true
+        throw ModelChainError(attempts: attempts, first: firstError ?? CLIError(blind
+            ? "\(steps[0].model.shortName) can't see pictures. Choose one that can in Settings › Models, or connect one in Settings › Providers."
+            : "\(none) Connect one on Settings › Providers."))
     }
 
     /// A backup whose source the person turned off since the call began.

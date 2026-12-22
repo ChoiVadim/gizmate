@@ -117,8 +117,12 @@ are gone, and nothing should be built that brings them back.
   - **Antigravity** is `agy acp` kept alive (`LLM/AntigravityCLI.swift`). It is
     text only and takes about a minute an answer on Google's side, so it is never
     put in a slot automatically.
-  - **Codex** keeps its own login and direct HTTP, because that is 2x faster
-    than `codex app-server` (1.3 s vs ~3 s).
+  - **Codex** is direct HTTP, because that is 2x faster than `codex app-server` (1.3 s vs ~3 s). The login is
+    the person's `codex` when it is signed in (`LLM/CodexCLI.swift`: Codex hands over a token and renews it
+    itself, Gizmate never uses its refresh token), else a sign-in of Gizmate's own.
+  - **A new Mac answers at once** (Vadim, 2026-12-22): Codex, then Claude Code, when either is signed in. With
+    neither, the first press of a tool that needs a model offers OpenCode's free ones (`offerFreeModel`), one
+    button that downloads it, says where the text goes, and lets the tool go on. Never installed unasked.
   - Settings › Providers shows every source in three cards by cost
     (Subscriptions; Free: Ollama on this Mac, Ollama Cloud, OpenCode; API keys:
     OpenAI, Anthropic, Gemini, OpenRouter), nothing behind "Advanced".

@@ -112,7 +112,7 @@ async function send() {
       + (shot && !own ? `User question:\n${question}\n\nCoordinate guide for annotations:\n${GUIDE}` : question);
     stopper = new AbortController();
     const text = await gizmate.llm(prompt, {
-      system: SYSTEM + ctx.aboutYou + ctx.notes, model: 'standard', images: shot ? [shot] : [], signal: stopper.signal,
+      system: SYSTEM + ctx.aboutYou + ctx.notes, model: 'standard', images: shot ? [shot] : [], picturesOptional: !own, signal: stopper.signal,
       onText: (partial) => { if (mine === token && pending) { pending.answer = split(partial).message; draw() } },
     });
     if (mine !== token) return;

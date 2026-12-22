@@ -196,7 +196,7 @@ struct ModelPickerOverlay: View {
                     .foregroundStyle(FlowTheme.ink)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                if let note = isCurrent ? "In use" : availability.tag {
+                if let note = isCurrent ? "In use" : availability.tag ?? (scope == .standard && !model.supportsImages ? "Text only" : nil) {
                     Text(note).font(.system(size: 11)).foregroundStyle(FlowTheme.inkSecondary)
                 }
             }

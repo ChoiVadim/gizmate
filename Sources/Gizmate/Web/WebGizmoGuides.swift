@@ -643,7 +643,8 @@ extension WebGizmoAssets {
 
     // Thinking
     llm(prompt, {system?, voice?: 'write' | 'read', images?: string[], model?: 'fast' | 'standard' | 'deep', onText?: (soFar) => void,
-                 signal?: AbortSignal}?): Promise<string>
+                 signal?: AbortSignal, picturesOptional?: true}?): Promise<string>
+        // picturesOptional: a model that only reads text answers without the images, told that none reached it; else it is an error
         // the person's own model from Settings; images: paths or data URLs; onText streams the answer so far
         // signal: an AbortController's. abort() (a Stop button) ends the model call itself, the request or the CLI
         //   behind it, with no backup tried, and the promise rejects at once with an AbortError

@@ -240,7 +240,7 @@ actor CodexOAuthClient {
             }
             let bodyPreview = String(data: data, encoding: .utf8)?.prefix(500) ?? ""
             if http.statusCode != lastStatusLogged {
-                CodexDebugLog.append("poll #\(iteration) status=\(http.statusCode) body=\(bodyPreview)")
+                CodexDebugLog.append("poll #\(iteration) status=\(http.statusCode)" + (http.statusCode == 200 ? "" : " body=\(bodyPreview)"))
                 lastStatusLogged = http.statusCode
             }
             switch http.statusCode {
@@ -332,7 +332,8 @@ actor CodexOAuthClient {
             throw CodexAuthError.malformedResponse("not an HTTP response")
         }
         let bodyPreview = String(data: data, encoding: .utf8)?.prefix(500) ?? ""
-        CodexDebugLog.append("postTokenRequest: \(grantType) status=\(http.statusCode) body=\(bodyPreview)")
+        // A success is the tokens themselves: never in a log.
+        CodexDebugLog.append("postTokenRequest: \(grantType) status=\(http.statusCode)" + (http.statusCode == 200 ? "" : " body=\(bodyPreview)"))
         guard http.statusCode == 200 else {
             throw CodexAuthError.server(http.statusCode, String(data: data, encoding: .utf8) ?? "")
         }
@@ -396,7 +397,10 @@ enum CodexCredentialBroker {
     /// refreshing transparently if needed. Throws if the user is not logged in.
     static func resolveAccessToken() async throws -> (token: String, accountId: String?) {
         guard let creds = KeychainStore.codexCredentials() else {
-            throw TranslationError.invalidAPIKey(.openAICodex)
+            // No sign-in of Gizmate's own: the one Codex on this Mac already has.
+            if let lent = CodexCLI.credentials, !lent.isExpiring(within: 120) { return (lent.accessToken, lent.accountId) }
+            guard let lent = await CodexCLI.borrow() else { throw TranslationError.invalidAPIKey(.openAICodex) }
+            return (lent.accessToken, lent.accountId)
         }
         if !creds.isExpiring(within: 120) {
             return (creds.accessToken, creds.accountId)
@@ -417,7 +421,8 @@ enum CodexCredentialBroker {
 
     static func forceRefresh() async throws -> (token: String, accountId: String?) {
         guard let creds = KeychainStore.codexCredentials() else {
-            throw TranslationError.invalidAPIKey(.openAICodex)
+            guard !CodexCLI.declined, let lent = await CodexCLI.renew() else { throw TranslationError.invalidAPIKey(.openAICodex) }
+            return (lent.accessToken, lent.accountId)
         }
         let refreshed = try await CodexOAuthClient.shared.refresh(creds.refreshToken)
         await MainActor.run { KeychainStore.setCodexCredentials(refreshed) }

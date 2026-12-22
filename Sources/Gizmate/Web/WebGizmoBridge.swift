@@ -284,13 +284,20 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             let stream = a["stream"] as? String
             let voice = try (a["voice"] as? String).map { try app.webGizmoVoice($0, front: Self.frontApp(instance)) } ?? ""
             let result: (text: String, attempts: [ModelAttempt])
-            do {
-                result = try await app.completeWithBackups(
+            let ask = {
+                try await app.completeWithBackups(
                     scope, system: string("system") + voice, prompt: string("prompt"), images: images,
-                    thinking: string("model") == "deep" ? .high : nil, onPartial: { [weak instance] text in
+                    thinking: string("model") == "deep" ? .high : nil, picturesOptional: a["picturesOptional"] as? Bool ?? false,
+                    onPartial: { [weak instance] text in
                         guard let stream else { return }
                         Task { @MainActor in instance?.emit(stream, ["text": text]) }
                     })
+            }
+            do {
+                do { result = try await ask() } catch let error as ModelChainError where error.first is NoModelError && !preview && instance.opened {
+                    guard await app.offerFreeModel() else { throw error }
+                    result = try await ask()
+                }
             } catch let error as ModelChainError {
                 instance.log("model: " + Self.trace(error.attempts))
                 throw error
