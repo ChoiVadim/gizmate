@@ -177,10 +177,11 @@ extension GizmateApp {
     func offerFreeModel() async -> Bool {
         if let asked = Self.freeOffer { return await asked.value }
         let offer = Task { @MainActor in
-            let installed = CLIStatus.shared.state(.openCode) == .signedIn
+            let installed = OpenCodeCLI.executable != nil
+            NSApp.activate(ignoringOtherApps: true)
             let answer = await GizmateAlertController(
                 title: "Start with a free model?",
-                message: "Gizmate found no Claude Code, Codex or other AI on this Mac. OpenCode's free models need no account."
+                message: "No AI on this Mac is ready: Codex and Claude Code are not installed, or not signed in. OpenCode's free models need no account."
                     + (installed ? "" : " It is one download.") + " What you select goes to OpenCode's servers.",
                 primaryButtonTitle: "Start Free",
                 secondaryButtonTitle: "Not Now"

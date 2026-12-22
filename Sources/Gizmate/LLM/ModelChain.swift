@@ -505,7 +505,10 @@ extension GizmateApp {
             }
         }
         // Nothing set up at all (a new install): say that, not which of the default models is signed out.
-        if firstError == nil, steps.first?.picked != true, steps.allSatisfy({ modelUnavailable($0.model, images: false) != nil }) {
+        // A login past its time limit is the same: `claude auth status` still says signed in, and only the call finds out.
+        if steps.first?.picked != true, steps.allSatisfy({
+            modelUnavailable($0.model, images: false) != nil || ModelHealth.shared.mark(for: $0.model)?.reason == .signIn
+        }) {
             throw ModelChainError(attempts: attempts, first: NoModelError())
         }
         let none = steps.first?.blocker.map { "\(steps[0].model.shortName): \($0)." } ?? "No model is ready."

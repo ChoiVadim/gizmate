@@ -295,7 +295,7 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             }
             do {
                 do { result = try await ask() } catch let error as ModelChainError where error.first is NoModelError && !preview && instance.opened {
-                    guard await app.offerFreeModel() else { throw error }
+                    guard await interactive({ await app.offerFreeModel() }) else { throw error }
                     result = try await ask()
                 }
             } catch let error as ModelChainError {

@@ -52,6 +52,9 @@ final class GizmateAlertController: NSWindowController, NSWindowDelegate {
             defer: false
         )
         panel.level = .modalPanel
+        // A panel hides while its app is not the front one, and a tool is pressed over someone else's app: the card
+        // was asked for, never seen, and the tool waited for its answer for good (2026-12-22).
+        panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         InvisibilityState.apply(to: panel)
         panel.isOpaque = false

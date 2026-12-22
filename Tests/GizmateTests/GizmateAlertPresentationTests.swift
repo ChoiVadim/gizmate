@@ -23,3 +23,12 @@ final class GizmateAlertPresentationTests: XCTestCase {
         XCTAssertEqual(response, .cancel, "closing the card answers Cancel")
     }
 }
+
+@MainActor
+final class GizmateAlertVisibilityTests: XCTestCase {
+    /// A tool is pressed over another app, so the card must show while Gizmate is not the front one.
+    func testACardShowsOverAnotherApp() throws {
+        let card = GizmateAlertController(title: "T", message: "M", primaryButtonTitle: "OK", secondaryButtonTitle: nil)
+        XCTAssertFalse(try XCTUnwrap(card.window).hidesOnDeactivate)
+    }
+}
