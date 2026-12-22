@@ -24,9 +24,9 @@ struct MainWindowRootView: View {
             if let scope = bridge.modelPickerScope {
                 ModelPickerOverlay(
                     scope: scope,
-                    onDismiss: { bridge.modelPickerScope = nil },
+                    onDismiss: { MainWindow.closePanel { bridge.modelPickerScope = nil } },
                     onChoose: { id in
-                        bridge.modelPickerScope = nil
+                        MainWindow.closePanel { bridge.modelPickerScope = nil }
                         bridge.perform(.chooseModel(id, scope))
                     }
                 )

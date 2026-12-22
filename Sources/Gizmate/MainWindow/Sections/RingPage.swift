@@ -58,33 +58,35 @@ struct RingPage: View {
         Group {
             switch sheet {
             case .slot(let index):
-                RingPickerPanel(current: slots[index], gizmos: ringGizmos, onRing: library.layout.ringIDs, onClose: { self.sheet = nil }) { entry in
+                RingPickerPanel(current: slots[index], gizmos: ringGizmos, onRing: library.layout.ringIDs, onClose: { close() }) { entry in
                     set(index, entry)
                     // A new folder opens straight into its own settings.
-                    if case .folder = entry { self.sheet = .folder(index) } else { self.sheet = nil }
+                    if case .folder = entry { self.sheet = .folder(index) } else { close() }
                 }
             case .fanPlace(let index):
                 RingPickerPanel(current: .empty, gizmos: ringGizmos, onRing: library.layout.ringIDs, allowsFolder: false,
-                                onClose: { self.sheet = nil }) { entry in
+                                onClose: { close() }) { entry in
                     if case .gizmo(let id) = entry {
                         var layout = library.layout
                         layout.addToFolder(id, at: index, slotCount: RingLayout.slotCount)
                         library.updateLayout(layout)
                     }
-                    self.sheet = nil
+                    close()
                 }
             case .folder(let index):
                 if case .folder(let name, let icon, let items) = slots[index] {
                     RingFolderPanel(name: name, icon: icon, items: items, gizmos: ringGizmos,
-                                    onRemove: { self.sheet = nil; clear(index) },
-                                    onClose: { self.sheet = nil }) { entry in
+                                    onRemove: { close(); clear(index) },
+                                    onClose: { close() }) { entry in
                         set(index, entry)
-                        self.sheet = nil
+                        close()
                     }
                 }
             }
         }
     }
+
+    private func close() { MainWindow.closePanel { sheet = nil } }
 
     private func set(_ index: Int, _ entry: WebGizmoLayout.RingEntry) {
         var layout = library.layout

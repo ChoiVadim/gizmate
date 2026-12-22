@@ -144,6 +144,8 @@ All spacing maps to the 4px grid.
 - **Structure**: a sheet's title and line, the body, and its buttons at the foot: what changes the thing on the
   left, Cancel and the one accent button on the right. No ✕ where Cancel or Done stands. Esc and a click outside close it.
 - Drawn in the window, not as a sheet of its own: ⌘C and ⌘V in a field reach it through `MainWindow.sendEvent`.
+- It goes away only through `MainWindow.closePanel`. Removed inside the press that closed it, or with its field still
+  typing, it left the whole window deaf to clicks until a restart (0.4.4 and older, after the model picker).
 
 ### `SecondaryButton`
 

@@ -188,6 +188,7 @@ struct PanelOverlay<Content: View, Footer: View>: View {
             .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
             .tint(FlowTheme.accent)
         }
-        .onExitCommand(perform: onClose)
+        // Esc as a key equivalent: `onExitCommand` never hears it while the panel's field is being typed in.
+        .background { Button("", action: onClose).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
     }
 }

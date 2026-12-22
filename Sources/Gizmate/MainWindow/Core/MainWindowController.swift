@@ -11,6 +11,13 @@ final class MainWindow: NSWindow {
         if EditKeyEquivalent.perform(event, in: self) { return }
         super.sendEvent(event)
     }
+
+    /// The one way a panel over a page goes away. Removed inside the press that closed it, or with its field still
+    /// typing, it left SwiftUI ignoring every click in the window: the field gives up the focus, and the panel goes a turn later.
+    static func closePanel(_ close: @escaping @MainActor () -> Void) {
+        NSApp.windows.first { $0 is MainWindow }?.makeFirstResponder(nil)
+        DispatchQueue.main.async { MainActor.assumeIsolated(close) }
+    }
 }
 
 @MainActor
