@@ -22,7 +22,8 @@ struct DetailCard<Content: View>: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         content()
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // The minimums hold the panel to its place: with a maximum alone, a page wider than it pushed it out.
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
             .clipShape(shape)
             .background(shape.fill(FlowTheme.pane))
             .overlay(shape.strokeBorder(Color.primary.opacity(0.08)))

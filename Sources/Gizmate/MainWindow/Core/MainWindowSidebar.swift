@@ -46,9 +46,9 @@ struct SidebarView: View {
         Group {
             ForEach(MainWindowSection.primary) { NavItem(section: $0) }
 
+            // The space sets Settings apart; a line there said it twice (Vadim, 2026-12-22).
             Spacer(minLength: 16)
 
-            Divider().background(FlowTheme.hairline).padding(.vertical, 6)
             // A door, not a destination: there is no `.settings` case, so this
             // is never the selected row — the moment it is pressed, the root
             // list is gone.

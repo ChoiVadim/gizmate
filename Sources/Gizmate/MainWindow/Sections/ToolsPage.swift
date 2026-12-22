@@ -12,9 +12,11 @@ import SwiftUI
 struct ToolsPage: View {
     @ObservedObject private var library = WebGizmos.shared
     @EnvironmentObject private var bridge: GizmateSettingsBridge
-    @State private var kind: Kind = .all
+    @State private var kind: Kind
     @State private var query = ""
     @State private var opened: WebGizmo?
+
+    init(kind: Kind = .all) { _kind = State(initialValue: kind) }
 
     /// What a tool is, by where it can live. A gizmo with two places is under
     /// both (Note is a ring button and an edge tab). A new kind of place is a
@@ -42,6 +44,8 @@ struct ToolsPage: View {
     var body: some View {
         let _ = library.revision
         let gizmos = shown
+        // Asked of the disk once a pass, not again by every card.
+        let waiting = library.gizmos.values.filter { WebGizmoLibrary.hasUpdate($0.folder) }
         ScrollingPage(title: "Tools", subtitle: "The ones Gizmate ships, and the ones your agent made.") {
             SecondaryButton(title: "Show in Finder") { NSWorkspace.shared.open(library.root) }
         } content: {
@@ -50,9 +54,8 @@ struct ToolsPage: View {
                 Spacer(minLength: 0)
                 PillPicker(options: Kind.allCases, selection: $kind) { $0.rawValue }
             }
-            let waiting = library.gizmos.values.filter { WebGizmoLibrary.hasUpdate($0.folder) }.map(\.name).sorted()
             if !waiting.isEmpty {
-                Text("New versions of tools you changed: \(waiting.joined(separator: ", ")). Open one to choose.")
+                Text("New versions of tools you changed: \(waiting.map(\.name).sorted().joined(separator: ", ")). Open one to choose.")
                     .font(.system(size: 13))
                     .foregroundStyle(FlowTheme.inkSecondary)
             }
@@ -64,7 +67,7 @@ struct ToolsPage: View {
             }
             // One grid by name: whether Gizmate shipped a tool or the agent made it changes nothing
             // about using it (Vadim, 2026-12-15), and a shipped one is the person's to edit too.
-            grid(gizmos)
+            grid(gizmos, waiting: Set(waiting.map(\.id)))
         }
         .sheet(item: $opened) { gizmo in
             ToolSheet(id: gizmo.id) { opened = nil }
@@ -72,7 +75,7 @@ struct ToolsPage: View {
         }
     }
 
-    private func grid(_ gizmos: [WebGizmo]) -> some View {
+    private func grid(_ gizmos: [WebGizmo], waiting: Set<String>) -> some View {
         // Rows built as they come into sight. A lazy stack of rows and not a LazyVGrid, whose
         // estimated row heights opened the page scrolled halfway down; these rows are all one height.
         LazyVStack(spacing: 12) {
@@ -83,7 +86,8 @@ struct ToolsPage: View {
                             let gizmo = gizmos[index]
                             // Its identity is the gizmo's, not the cell's: by position, a filter left each
                             // card showing the picture of whatever tool had been in that cell before.
-                            ToolCard(gizmo: gizmo, places: library.places(of: gizmo), on: library.isOn(gizmo)) { opened = gizmo }
+                            ToolCard(gizmo: gizmo, places: library.places(of: gizmo), on: library.isOn(gizmo),
+                                     waiting: waiting.contains(gizmo.id)) { opened = gizmo }
                                 .id(gizmo.id)
                         } else {
                             Color.clear.frame(maxWidth: .infinity).frame(height: 1)
@@ -143,6 +147,8 @@ private struct ToolCard: View {
     let gizmo: WebGizmo
     let places: [String]
     let on: Bool
+    /// A new version of it waits for the person to choose.
+    let waiting: Bool
     let open: () -> Void
     @State private var hovering = false
 
@@ -161,7 +167,6 @@ private struct ToolCard: View {
                         .foregroundStyle(on ? FlowTheme.ink : FlowTheme.inkSecondary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    let waiting = WebGizmoLibrary.hasUpdate(gizmo.folder)
                     Text(waiting ? "New version" : on ? (places.isEmpty ? "Not placed" : places.joined(separator: " · ")) : "Off")
                         .font(.system(size: 11))
                         .foregroundStyle(waiting ? FlowTheme.accent : FlowTheme.inkSecondary)

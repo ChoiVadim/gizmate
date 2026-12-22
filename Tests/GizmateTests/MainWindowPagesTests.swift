@@ -18,6 +18,11 @@ final class MainWindowPagesTests: XCTestCase {
             bridge.section = section
             try await draw(MainWindowRootView().environmentObject(bridge), section.rawValue)
         }
+        bridge.section = .tools
+        for kind in ToolsPage.Kind.allCases {
+            let page = HStack(spacing: 0) { SidebarView().frame(width: 212); ToolsPage(kind: kind) }
+            try await draw(page.environmentObject(bridge), "tools-\(kind.rawValue)")
+        }
         bridge.section = .models
         try await draw(MainWindowRootView().environmentObject(bridge), "models-whole", height: 1440)
         bridge.modelPickerScope = .fast

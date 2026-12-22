@@ -154,6 +154,9 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     }
 
     static func main() {
+        // macOS's thin scroll bar, over the content, with a mouse attached too: the wide one it then chooses takes
+        // 15 points from a page and gives them back when the list is short, so a filter on Tools moved every card.
+        UserDefaults.standard.set("WhenScrolling", forKey: "AppleShowScrollBars")
         let app = NSApplication.shared
         let delegate = GizmateApp()
         app.delegate = delegate
