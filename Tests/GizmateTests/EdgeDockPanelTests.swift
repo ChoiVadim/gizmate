@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import Gizmate
 
-/// tester2, round 2: a consent card for some tester's run sat app-modal on
+/// A consent card once sat app-modal on
 /// the third display, and every click on an edge tab went nowhere, on both
 /// displays. AppKit delivers mouse events to the modal window alone unless a
 /// panel says it works when modal, and the strip could not even hide, because

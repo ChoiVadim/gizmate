@@ -61,19 +61,6 @@ final class NoteTagTests: XCTestCase {
         XCTAssertEqual(store.notes(taggedWith: NoteTag.workID).map(\.text), ["quarterly numbers"])
     }
 
-    /// The ring draws the glyph and nothing else, so a tag with no icon has to
-    /// resolve to one rather than to an empty button.
-    @MainActor
-    func testATagWithNoIconFallsBackToTheGenericGlyph() {
-        let (store, cleanup) = store()
-        defer { cleanup() }
-
-        let tag = store.addTag(named: "Ideas")
-        XCTAssertNil(tag.symbol)
-        XCTAssertEqual(tag.ringSymbol, NoteTag.fallbackSymbol)
-        XCTAssertEqual(store.tag(NoteTag.workID)?.ringSymbol, "briefcase")
-    }
-
     /// The one that matters: reorganising folders must never destroy text.
     @MainActor
     func testDeletingATagKeepsItsNotesAndUntagsThem() {

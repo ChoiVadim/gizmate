@@ -3,8 +3,7 @@ import Darwin
 import XCTest
 @testable import Gizmate
 
-/// docs/qa/reports/2026-09-16-ring-diagnosis.md, "A side finding: taps pile
-/// up": a fresh launch held three middle-click taps, one live and two
+/// Event taps used to pile up: a fresh launch held three middle-click taps, one live and two
 /// disabled leftovers, and every hotkey rebuild added one. `stop()` disabled
 /// the tap and dropped its reference; the window server kept it.
 @MainActor

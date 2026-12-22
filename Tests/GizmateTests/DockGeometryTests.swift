@@ -145,8 +145,7 @@ final class DockGeometryTests: XCTestCase {
 
     // MARK: - Which screen
 
-    /// The arrangement the right edge failed on
-    /// (`docs/qa/reports/2026-09-16-tester2.md`): the 1728x1117 built-in
+    /// The arrangement the right edge once failed on: the 1728x1117 built-in
     /// display with the menu bar, and a 1920x1080 external stacked directly
     /// above it. The pointer at the external's right bezel is inside no
     /// reveal zone of the built-in's — which is what `NSScreen.main` names for
@@ -157,7 +156,7 @@ final class DockGeometryTests: XCTestCase {
     func testARightBezelOnASecondDisplayIsInThatDisplaysZoneAndNoneOfTheMainScreens() {
         let builtIn = NSRect(x: 0, y: 0, width: 1728, height: 1117)
         let external = NSRect(x: 0, y: 1117, width: 1920, height: 1080)
-        // Where tester2 clicked: the last column of the external, mid-height.
+        // The last column of the external, mid-height.
         let pointer = NSPoint(x: 1919, y: 1650)
 
         XCTAssertFalse(builtIn.contains(pointer))

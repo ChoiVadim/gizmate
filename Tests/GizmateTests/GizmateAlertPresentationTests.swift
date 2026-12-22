@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import Gizmate
 
-/// tester1 N9: the main queue does not re-enter from a nested run loop, so a
+/// The main queue does not re-enter from a nested run loop, so a
 /// consent card run with `runModal` from a task on the main actor stopped every
 /// other task and the MCP socket until someone answered it.
 @MainActor

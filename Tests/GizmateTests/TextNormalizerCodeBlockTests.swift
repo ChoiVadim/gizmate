@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import Gizmate
 
-/// tester1 round 12 N2: the shipped Explain stripped every line's indentation
+/// The shipped Explain stripped every line's indentation
 /// from its answer, code included, because every answer passes through the
 /// translation cleaner, which drops leading whitespace and collapses runs of
 /// spaces. Fenced code is the model's own whitespace and passes through; the
@@ -33,7 +33,7 @@ final class TextNormalizerCodeBlockTests: XCTestCase {
                        "runs inside a line collapse, blank lines fold, the edges go; what a line starts with stays")
     }
 
-    /// tester1 round 13, re-checking round 12 N2: in 2 of 5 runs the model
+    /// In 2 of 5 runs the model
     /// echoed the code without a fence, and those answers came back flat.
     /// The cleaner no longer strips a line's leading whitespace, so code the
     /// model did not fence keeps its shape, and the view shows it as written.

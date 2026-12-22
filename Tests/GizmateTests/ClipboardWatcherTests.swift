@@ -2,14 +2,14 @@ import AppKit
 import XCTest
 @testable import Gizmate
 
-/// tester1 round 15, N2: the first real copy after a resident was placed
+/// The first real copy after a resident was placed
 /// reached its run with a changeCount and no text, and was lost. The
 /// copier's count moves when it clears the pasteboard, and its data lands
 /// after; a poll between the two read the count and nothing. A change read
 /// empty is read again, at 50, 150, 300 and 500 ms, until a read finds the
 /// text, and reported once with it: one read at 50 ms covered a tenth of a
 /// second, and a writer that set its string 0.15 s after the clear lost
-/// every copy (round 16, N5).
+/// every copy.
 @MainActor
 final class ClipboardWatcherTests: XCTestCase {
     /// A pasteboard whose text lands only after so many reads of it, as

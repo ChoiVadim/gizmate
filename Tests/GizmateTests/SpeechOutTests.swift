@@ -1,7 +1,7 @@
 import XCTest
 @testable import Gizmate
 
-/// tester1 round 8, N7: "read my clipboard aloud, in whatever language it
+/// "Read my clipboard aloud, in whatever language it
 /// is in" read Korean with an English voice on an install without an
 /// OpenAI key. The local path picks a voice for the language the text is
 /// in, and OpenAI's voice is the person's choice in Settings, not a
@@ -25,7 +25,7 @@ final class SpeechOutTests: XCTestCase {
     /// The tester's Mac: English, Korean and Russian, all in the Korean region.
     private let korea = ["en-KR", "ko-KR", "ru-KR"]
 
-    /// tester1 round 18, D1: "OK" was read by Zosia, pl-PL. When the detector
+    /// "OK" was read by Zosia, pl-PL. When the detector
     /// is guessing, the person's own languages settle it; a sentence in any
     /// language is still read in that language.
     func testAShortTextTheDetectorIsUnsureOfIsReadInThePersonsOwnLanguage() {

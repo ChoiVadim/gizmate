@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import Gizmate
 
-/// tester1 round 12 N4: a password manager marks its copies
+/// A password manager marks its copies
 /// org.nspasteboard.ConcealedType so clipboard tools skip them, and
 /// Gizmate's residents recorded them anyway; and Gizmate's own clipboard
 /// delivery of a generated password carried no such mark, so every

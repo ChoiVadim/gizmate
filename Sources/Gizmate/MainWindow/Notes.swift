@@ -19,11 +19,6 @@ struct NoteTag: Codable, Identifiable, Equatable {
         self.symbol = symbol
     }
 
-    /// What the ring draws for a tag with no icon of its own.
-    static let fallbackSymbol = "tag"
-
-    var ringSymbol: String { symbol ?? Self.fallbackSymbol }
-
     /// The tag gizmos file into when nothing chose one for them.
     ///
     /// Fixed rather than looked up by name, for the same reason
