@@ -40,7 +40,8 @@ final class DockContentView: NSView {
     }
 
     override func resizeSubviews(withOldSize oldSize: NSSize) {
-        subviews.forEach { $0.frame = dockBounds }
+        // A kept one out of sight keeps its own size: the strip's window has no room for the open panel.
+        subviews.forEach { if !$0.isHidden { $0.frame = dockBounds } }
     }
 }
 
@@ -499,9 +500,140 @@ final class EdgeDockController {
     /// What a tool's button shows. A renamed or re-iconed tool is a rebuild, not a reuse.
     private struct Face: Equatable {
         let id: String, title: String, icon: RingIconKind
-        static func of(_ items: [DockItem]) -> [Face] { items.map { Face(id: $0.id, title: $0.title, icon: $0.icon) } }
+        /// When a picture of its own was last saved: an agent draws a new one into the same file.
+        let drawn: Date?
+        static func of(_ items: [DockItem]) -> [Face] {
+            items.map { item in
+                var drawn: Date?
+                if case .file(let url) = item.icon { drawn = try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date }
+                return Face(id: item.id, title: item.title, icon: item.icon, drawn: drawn)
+            }
+        }
     }
     private var surfaceCloseGeneration = 0
+
+    /// The strip and the open panel as last built, kept in the window between reveals. Building their
+    /// glass and buttons was most of the wait at a bezel, and the next reveal nearly always wants the
+    /// same ones. The pages shown rest inside, hidden (`DockPageSlot`), until a save or a new page takes them out.
+    private struct Kept {
+        let look: DockStyle, inset: CGFloat, shape: [NSRect]
+        var faces: [Face]
+        let host: GlassHostView, selection: DockPick
+        let surface: NSView?, orbs: NSView?, slot: DockPageSlot?
+    }
+    private var kept: [Bool: Kept] = [:]
+
+    /// Puts the strip (`active` nil) or the open panel in the window: the kept one, or else `build`'s.
+    /// `shape` is where things sit inside it, for a build that places them by rect, and `frame` the dock's
+    /// on screen, taken first so that everything is laid out once, at its own size.
+    private func show(_ active: DockItem?, items: [DockItem], frame: NSRect? = nil, shape: [NSRect] = [], holdPrevious: Bool = false,
+                      build: () -> NSView) {
+        let strip = active == nil, faces = Face.of(items)
+        if let frame, !holdPrevious {
+            panel.contentView?.subviews.forEach { $0.isHidden = true }
+            let margin = margin(strip: strip)
+            panel.setFrame(frame.insetBy(dx: -margin, dy: -margin), display: false)
+        }
+        if !holdPrevious, let old = kept[strip], old.look == look, old.inset == topContentInset, old.shape == shape, old.faces == faces {
+            selection = old.selection
+            expandedSurface = old.surface
+            orbColumn = old.orbs
+            pageSlot = old.slot
+            // They left by animations held at their end.
+            for view in [old.host, old.surface].compactMap({ $0 }) {
+                view.alphaValue = 1
+                ["leave", "leaveFade", "comeBack", "comeBackFade"].forEach { view.layer?.removeAnimation(forKey: $0) }
+            }
+            if let orbs = old.orbs { DockOrbs.settle(orbs) }
+            // It opens on this tool; the plate does not slide over from the one shown last.
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) {
+                selection.id = active?.id
+                selection.reveal += 1
+            }
+            builtFaces = strip ? [] : faces
+            glass = old.host
+            kept[!strip]?.host.isHidden = true
+            old.host.isHidden = false
+            let root = panel.contentView as? DockContentView
+            root?.shadowMargin = margin(strip: strip)
+            old.host.frame = root?.dockBounds ?? old.host.frame
+            panel.ignoresMouseEvents = false
+            if let active { old.slot?.open(active.id, make: { self.residentBox(active) }, reused: { active.reshow?() }) }
+            return
+        }
+        if strip {
+            (selection, expandedSurface, pageSlot, orbColumn) = (DockPick(nil), nil, nil, nil)
+        }
+        let view = build()
+        builtFaces = strip ? [] : faces
+        kept[strip] = nil
+        install(view: view, isTabStrip: strip, separateSurfaces: !strip, holdPrevious: holdPrevious)
+        guard let glass else { return }
+        kept[strip] = Kept(look: look, inset: topContentInset, shape: shape, faces: faces, host: glass, selection: selection,
+                           surface: expandedSurface, orbs: floating && edge != .top ? orbColumn : nil, slot: pageSlot)
+    }
+
+    /// The open tool got a new page (its first change gave it a process of its own): the panel takes it.
+    func repage(itemID: String) {
+        guard state == .expanded(itemID: itemID), let item = dockItems().first(where: { $0.id == itemID }) else { return }
+        pageSlot?.open(itemID, make: { self.residentBox(item) }, reused: {})
+    }
+
+    /// The window's room around the dock for its glass to draw a shadow in.
+    private func margin(strip: Bool) -> CGFloat { !strip ? 64 : floating ? DockGeometry.floatShadowMargin : 0 }
+
+    /// Builds the strip and the open panel off screen, a moment after launch, so the first reveal is
+    /// like every other. No page is touched: `open` brings it in when the panel does.
+    func warm() {
+        let items = dockItems()
+        guard state == .hidden, kept.isEmpty, !items.isEmpty, let screen = NSScreen.main, store.displays.allows(screen) else { return }
+        look = store.style
+        activeScreen = screen
+        defer { activeScreen = nil; glass = nil }
+        let blank = DockItem(id: "", title: "", icon: items[0].icon) { NSView() }
+        let open = openLayout(blank, items: items, on: screen)
+        show(blank, items: items, frame: open.frame, shape: open.shape, build: open.build)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        pageSlot?.clear()
+        guard floating, edge != .top else { return }
+        show(nil, items: items, frame: orbFrame(items, on: screen), build: { self.orbStrip(items) })
+        panel.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    private func orbFrame(_ items: [DockItem], on screen: NSScreen) -> NSRect {
+        DockGeometry.orbColumnFrame(edge: edge, count: items.count, screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
+    }
+
+    private func orbStrip(_ items: [DockItem]) -> NSView {
+        let orbs = DockOrbs.column(items: items, selection: selection,
+                                   onSpring: { [weak self] id in self?.springOpen(id) },
+                                   onFiles: { [weak self] id, urls in self?.deliver(urls, to: id) },
+                                   onMove: { [weak self] in self?.reorder($0) }) { [weak self] id in
+            self?.transition(to: .expanded(itemID: id))
+        }
+        orbColumn = orbs
+        return orbs
+    }
+
+    /// Where the open panel goes for `item`, and how it is built when no kept one fits.
+    private func openLayout(_ item: DockItem, items: [DockItem], on screen: NSScreen) -> (frame: NSRect, shape: [NSRect], build: () -> NSView) {
+        if edge == .top { return (topFrame(for: item, items: items, on: screen), [], { self.expandedView(items: items, active: item) }) }
+        if floating {
+            // The buttons stay exactly where the strip had them; the panel sits beside them.
+            let column = orbFrame(items, on: screen)
+            let panelRect = DockGeometry.floatingPanelFrame(edge: edge, column: column, contentSize: DockGeometry.sideContentSize,
+                                                            visibleFrame: screen.visibleFrame)
+            let frame = column.union(panelRect)
+            let shape = [column, panelRect].map { $0.offsetBy(dx: -frame.minX, dy: -frame.minY) }
+            return (frame, shape, { self.floatingSideView(items: items, active: item, column: shape[0], panel: shape[1]) })
+        }
+        let size = NSSize(width: DockGeometry.sidePanelSize.width, height: DockGeometry.sidePanelSize.height + topContentInset)
+        return (DockGeometry.sideExpandedFrame(edge: edge, contentSize: size, tabCount: items.count,
+                                               screenFrame: screen.frame, visibleFrame: screen.visibleFrame),
+                [], { self.expandedView(items: items, active: item) })
+    }
 
     /// Files dropped on a tab: that tool opens and gets them as a drop on its page.
     private func deliver(_ urls: [URL], to id: String) {
@@ -515,9 +647,16 @@ final class EdgeDockController {
     /// to another tool keeps them (`builtFaces`).
     private func reorder(_ ids: [String]) {
         var layout = WebGizmos.shared.layout
-        layout.setIDs(ids.map { String($0.dropFirst("web.".count)) }, on: edge)
+        // Only the tools still here, in the order dragged: one switched off meanwhile does not come back by its old button.
+        let here = WebGizmos.shared.edgeIDs(edge), dragged = ids.map { String($0.dropFirst("web.".count)) }.filter(here.contains)
+        layout.setIDs(dragged + here.filter { !dragged.contains($0) }, on: edge)
         WebGizmos.shared.updateLayout(layout)
-        if !builtFaces.isEmpty { builtFaces = Face.of(dockItems()) }
+        // The one on screen was reordered under the pointer; the other shape is built again when it is wanted.
+        // Only the order: a tool added, gone or renamed meanwhile has a button still to be drawn.
+        let faces = Face.of(dockItems())
+        let shown = state != .strip
+        if let was = kept[!shown]?.faces, was.count == faces.count, was.allSatisfy(faces.contains) { kept[!shown]?.faces = faces } else { kept[!shown]?.faces = [] }
+        if !builtFaces.isEmpty { builtFaces = kept[!shown]?.faces ?? [] }
     }
 
     /// A tool opened by a file held over its button: the same switch a click makes.
@@ -581,29 +720,24 @@ final class EdgeDockController {
             activeScreen = nil
 
         case .strip where floating:
-            let column = DockGeometry.orbColumnFrame(edge: edge, count: items.count,
-                                                     screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
-            let orbs = DockOrbs.column(items: items, selection: DockPick(nil),
-                                       onSpring: { [weak self] id in self?.springOpen(id) },
-                                       onFiles: { [weak self] id, urls in self?.deliver(urls, to: id) },
-                                       onMove: { [weak self] in self?.reorder($0) }) { [weak self] id in
-                self?.transition(to: .expanded(itemID: id))
-            }
-            install(view: orbs, isTabStrip: true)
-            orbColumn = orbs
+            let column = orbFrame(items, on: screen)
+            show(nil, items: items, frame: column, build: { self.orbStrip(items) })
             let margin = DockGeometry.floatShadowMargin
             panel.setFrame(column.insetBy(dx: -margin, dy: -margin), display: true)
             panel.alphaValue = 1
             panel.orderFrontRegardless()
-            if !wasVisible { DockOrbs.flyOut(orbs, from: edge) }
+            if !wasVisible, let orbColumn { DockOrbs.flyOut(orbColumn, from: edge) }
             state = .strip
             installDismissMonitors()
 
         case .strip:
-            install(view: hostingView(
+            stripProximity = initialProximity ?? 1
+            let stripFrame = DockGeometry.stripFrame(edge, tabBreadths: items.map(\.tabBreadth),
+                                                     proximity: stripProximity, on: screen)
+            show(nil, items: items, frame: stripFrame, build: { [self] in hostingView(
                 DockTabStrip(
                     items: items,
-                    selection: DockPick(nil),
+                    selection: selection,
                     edge: edge,
                     onMove: { [weak self] in self?.reorder($0) }
                 ) { [weak self] id in
@@ -611,10 +745,7 @@ final class EdgeDockController {
                 },
                 dropsOn: items,
                 onSpring: { [weak self] id in self?.springOpen(id) }
-            ), isTabStrip: true)
-            stripProximity = initialProximity ?? 1
-            let stripFrame = DockGeometry.stripFrame(edge, tabBreadths: items.map(\.tabBreadth),
-                                                     proximity: stripProximity, on: screen)
+            ) })
             if surfaceDidClose {
                 // The surface is gone: shrink the transparent window instantly.
                 // Animating its frame would stretch and move the surviving rail.
@@ -647,30 +778,9 @@ final class EdgeDockController {
                 installDismissMonitors()
                 return
             }
-            let frame: NSRect
-            let view: NSView
-            if edge == .top {
-                frame = topFrame(for: item, items: items, on: screen)
-                view = expandedView(items: items, active: item)
-            } else if floating {
-                // The buttons stay exactly where the strip had them; the panel sits beside them.
-                let column = DockGeometry.orbColumnFrame(edge: edge, count: items.count,
-                                                         screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
-                let panelRect = DockGeometry.floatingPanelFrame(edge: edge, column: column,
-                                                                contentSize: DockGeometry.sideContentSize,
-                                                                visibleFrame: screen.visibleFrame)
-                frame = column.union(panelRect)
-                view = floatingSideView(items: items, active: item,
-                                        column: column.offsetBy(dx: -frame.minX, dy: -frame.minY),
-                                        panel: panelRect.offsetBy(dx: -frame.minX, dy: -frame.minY),
-                                        flyOut: !wasVisible)
-            } else {
-                let size = NSSize(width: DockGeometry.sidePanelSize.width, height: DockGeometry.sidePanelSize.height + topContentInset)
-                frame = DockGeometry.sideExpandedFrame(edge: edge, contentSize: size, tabCount: items.count,
-                                                       screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
-                view = expandedView(items: items, active: item)
-            }
-            install(view: view, separateSurfaces: true, holdPrevious: switching)
+            let (frame, shape, build) = openLayout(item, items: items, on: screen)
+            show(item, items: items, frame: frame, shape: shape, holdPrevious: switching, build: build)
+            if !wasVisible, let orbColumn, floating, edge != .top { DockOrbs.flyOut(orbColumn, from: edge) }
             if wasVisible, let surface = expandedSurface {
                 // The rail is already on screen. Lay out the new window in its
                 // final position immediately and animate only the new surface,
@@ -775,7 +885,6 @@ final class EdgeDockController {
     /// full length. Nothing here negotiates.
     private func expandedView(items: [DockItem], active: DockItem) -> NSView {
         selection = DockPick(active.id)
-        builtFaces = Face.of(items)
         let resident = slot(for: active)
         let content = edgeSurface(edge == .top ? topBody(resident, items: items, active: active) : resident)
         expandedSurface = content
@@ -853,10 +962,8 @@ final class EdgeDockController {
     /// The Glass look's open side dock: the round buttons where the strip had
     /// them, and the tool's own rounded panel beside them. Rects are the
     /// window's own coordinates.
-    private func floatingSideView(items: [DockItem], active: DockItem, column: NSRect, panel rect: NSRect,
-                                  flyOut: Bool) -> NSView {
+    private func floatingSideView(items: [DockItem], active: DockItem, column: NSRect, panel rect: NSRect) -> NSView {
         selection = DockPick(active.id)
-        builtFaces = Face.of(items)
         let content = edgeSurface(slot(for: active))
         expandedSurface = content
         let orbs = DockOrbs.column(
@@ -876,7 +983,6 @@ final class EdgeDockController {
         let container = FramedLayoutView()
         container.place(orbs, at: column)
         container.place(content, at: rect)
-        if flyOut { DispatchQueue.main.async { DockOrbs.flyOut(orbs, from: self.edge) } }
         return container
     }
 
@@ -976,7 +1082,7 @@ final class EdgeDockController {
         let view = item.makeView()
         func page(in view: NSView) -> WebGizmoView? { view as? WebGizmoView ?? view.subviews.lazy.compactMap(page).first }
         page(in: view)?.windowRadius = pageRadius
-        page(in: view)?.menuItems = { [weak self] in self?.pageMenu(item.id) ?? [] }
+        page(in: view)?.menuItems = { [weak self, id = item.id] in self?.pageMenu(id) ?? [] }
         return margined(view, top: topContentInset)
     }
 
@@ -1207,12 +1313,8 @@ final class EdgeDockController {
         // during this fade would otherwise be ordered out by it.
         guard state == .hidden else { return }
         panel.orderOut(nil)
-        // Torn down, not just hidden: a hosted SwiftUI view keeps its
-        // lifecycle tasks while it is in a window, and a resident's
-        // onRefresh loop ran every ten seconds for seven minutes with
-        // nothing on screen (tester1 round 6, N3). Hidden means gone;
-        // the next reveal installs a fresh view, as it always did.
-        glass?.removeFromSuperview()
+        // The glass, its buttons and the page stay for the next reveal (`Kept`). A page in a window that is
+        // off screen is hidden to itself, so it stops what only a viewer needs, as one with no window did.
         glass = nil
     }
 
@@ -1224,9 +1326,11 @@ final class EdgeDockController {
         guard let root = panel.contentView else { return }
         let previous = glass
         // Every earlier host, including one still held for a switch's page: the root holds nothing else.
-        if !holdPrevious { root.subviews.forEach { $0.removeFromSuperview() } }
+        // Except the other shape of this dock, kept out of sight for when it is wanted.
+        if let other = kept[!isTabStrip]?.host, other !== previous || !holdPrevious { other.isHidden = true }
+        if !holdPrevious { root.subviews.filter { $0 !== kept[!isTabStrip]?.host }.forEach { $0.removeFromSuperview() } }
         let contentRoot = root as? DockContentView
-        contentRoot?.shadowMargin = !isTabStrip ? 64 : floating ? DockGeometry.floatShadowMargin : 0
+        contentRoot?.shadowMargin = margin(strip: isTabStrip)
         panel.ignoresMouseEvents = false
         let hostBounds = contentRoot?.dockBounds ?? root.bounds
         let dockEdge = edge
@@ -1302,7 +1406,7 @@ final class EdgeDockController {
         page.perform(hook, with: drawn)
     }
 
-    private static func webView(in view: NSView) -> WKWebView? {
+    static func webView(in view: NSView) -> WKWebView? {
         if let page = view as? WKWebView { return page }
         for child in view.subviews { if let page = webView(in: child) { return page } }
         return nil
@@ -1356,6 +1460,10 @@ final class DockPageSlot: NSView {
         let box: NSView
         let bottom: NSLayoutConstraint
         let height: NSLayoutConstraint
+        /// The tool's web view, which leaves the box when the tool is saved, replaced or shown elsewhere.
+        weak var web: WKWebView?
+        let isWeb: Bool
+        @MainActor var isWhole: Bool { !isWeb || web?.isDescendant(of: box) == true }
     }
     private var pages: [Page] = []
     private var currentID: String
@@ -1389,25 +1497,73 @@ final class DockPageSlot: NSView {
             // Still waiting to draw, so never seen: it goes at once.
             if page.box.alphaValue == 0 { remove(page.box) } else { fade(page, in: false) }
         }
+        pages.filter { $0.id == id && !$0.isWhole }.forEach { remove($0.box) }
         if let back = pages.first(where: { $0.id == id }) {
-            fade(back, in: true)
-            return reused()
+            guard back.box.isHidden else {
+                fade(back, in: true)
+                return reused()
+            }
+            // It rested here since it was last shown: no moving, only a frame to draw what is new.
+            // At the panel's height before it draws, not the one it had when it went to rest.
+            back.height.isActive = false
+            back.bottom.isActive = true
+            back.box.alphaValue = 0
+            back.box.isHidden = false
+            reused()
+            return fadeInOnceDrawn(back.box, id: id)
         }
         let box = make()
         box.alphaValue = 0
         add(box, id: id)
+        fadeInOnceDrawn(box, id: id)
+    }
+
+    private func fadeInOnceDrawn(_ box: NSView, id: String) {
         EdgeDockController.whenDrawn(box) { [weak self, weak box] in
             guard let self, let box, self.currentID == id, let page = self.pages.first(where: { $0.box === box }) else { return }
             self.fade(page, in: true)
         }
     }
 
+    /// Lets go of every page, for a dock going off screen.
+    func clear() {
+        pages.forEach { $0.box.removeFromSuperview() }
+        pages = []
+        currentID = ""
+    }
+
+    /// The dock opens on `id`'s page, with nothing to fade from: the one resting here, or `make`'s.
+    func open(_ id: String, make: () -> NSView, reused: () -> Void) {
+        currentID = id
+        for page in pages {
+            page.box.layer?.removeAnimation(forKey: "switch")
+            if !page.isWhole { remove(page.box) } else if page.id != id { rest(page) }
+        }
+        guard let page = pages.first(where: { $0.id == id }) else { return add(make(), id: id) }
+        page.height.isActive = false
+        page.bottom.isActive = true
+        page.box.alphaValue = 1
+        page.box.isHidden = false
+        reused()
+    }
+
+    /// Out of sight, at the height it had: a hidden page is not laid out again as the panel changes under it.
+    private func rest(_ page: Page) {
+        if page.bottom.isActive {
+            page.height.constant = page.box.frame.height
+            page.bottom.isActive = false
+            page.height.isActive = true
+        }
+        page.box.isHidden = true
+    }
+
     private func add(_ box: NSView, id: String) {
         box.translatesAutoresizingMaskIntoConstraints = false
         box.wantsLayer = true
         addSubview(box)
+        let web = EdgeDockController.webView(in: box)
         let page = Page(id: id, box: box, bottom: box.bottomAnchor.constraint(equalTo: bottomAnchor),
-                        height: box.heightAnchor.constraint(equalToConstant: 0))
+                        height: box.heightAnchor.constraint(equalToConstant: 0), web: web, isWeb: web != nil)
         NSLayoutConstraint.activate([
             box.leadingAnchor.constraint(equalTo: leadingAnchor),
             box.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -1445,8 +1601,8 @@ final class DockPageSlot: NSView {
                     // Not while another fade runs on it: this completion can come late, from a fade-out
                     // cut short by a switch back, after a switch away has started a new one.
                     guard let self, let box, box.alphaValue == 0, box.layer?.animation(forKey: "switch") == nil,
-                          self.pages.first(where: { $0.box === box })?.id != self.currentID else { return }
-                    self.remove(box)
+                          let page = self.pages.first(where: { $0.box === box }), page.id != self.currentID else { return }
+                    page.isWhole ? self.rest(page) : self.remove(box)
                 }
             }
         }

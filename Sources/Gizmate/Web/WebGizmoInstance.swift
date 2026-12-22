@@ -85,33 +85,26 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     private var parking: NSWindow?
     private var clickMonitor: Any?
     private var closed = false
+    /// A launch keeps a resident's picture newer than its files; a save always takes a new one.
+    var keepsPicture = false
     private lazy var bridge = WebGizmoBridge(instance: self)
 
-    init(gizmo: WebGizmo, mode: Mode, storage: [String: String]) {
+    /// The pages it shares a WebContent process with (`WebGizmoView.fresh`); nil has one of its own.
+    let group: String?
+
+    init(gizmo: WebGizmo, mode: Mode, storage: [String: String], group: String? = nil) {
+        self.group = group
         self.gizmo = gizmo
         self.mode = mode
         self.storage = storage
-        let config = WKWebViewConfiguration()
-        // A gizmo is the person's own code, from their own disk: it reads any
-        // file (a screenshot, a download) and fetches any site, like their shell.
-        config.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
-        config.setValue(true, forKey: "allowUniversalAccessFromFileURLs")
-        config.preferences.setValue(true, forKey: "developerExtrasEnabled")
-        // A hidden resident still keeps its timers: a pomodoro on a closed edge.
-        config.preferences.inactiveSchedulingPolicy = .none
-        // A page without <meta charset> is read as Latin-1, which turns every "—" in a prompt into "â€”".
-        let encoding = Selector(("_setDefaultTextEncodingName:"))
-        if config.preferences.responds(to: encoding) { config.preferences.perform(encoding, with: "UTF-8") }
-        let schemes = WebGizmoSchemes()
-        for scheme in WebGizmoSchemes.schemes { config.setURLSchemeHandler(schemes, forURLScheme: scheme) }
-        webView = WebGizmoView(frame: NSRect(origin: .zero, size: gizmo.size), configuration: config)
+        webView = WebGizmoView.fresh(size: gizmo.size, group: group)
         super.init()
-        webView.setValue(false, forKey: "drawsBackground")
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        config.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "gizmate")
-        config.userContentController.add(self, name: "gizmateLog")
-        config.userContentController.add(self, name: "gizmateStore")
+        let controller = webView.configuration.userContentController
+        controller.addScriptMessageHandler(bridge, contentWorld: .page, name: "gizmate")
+        controller.add(self, name: "gizmateLog")
+        controller.add(self, name: "gizmateStore")
     }
 
     func load() {
@@ -130,6 +123,9 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
             return
         }
         releasePageResources()
+        // What was waiting still is: a press made while the page came back from a crash is for the page that comes.
+        ready = false
+        loads += 1
         // A preview whose page never finishes loading still ends (its minute is counted from didFinish).
         if mode == .preview { DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in self?.dispose() } }
         if parts.count > 1, let withQuery = URL(string: url.absoluteString + "?" + parts[1]) { url = withQuery }
@@ -147,7 +143,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     }
 
     func showPanel(near point: NSPoint) {
-        let panel = WebGizmoPanel(content: webView, size: windowSize, bar: gizmo.name)
+        let panel = WebGizmoPanel.pressed(content: webView, size: windowSize, bar: gizmo.name)
         let size = panel.surface.size
         let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? .zero
@@ -182,9 +178,16 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         }
     }
 
+    /// On screen somewhere (the parking window counts), and not only resting in a panel that is closed or showing another tool.
+    private var isSeen: Bool { webView.window?.isVisible == true && !webView.isHiddenOrHasHiddenAncestor }
+
     /// Hidden but rendered, so timers run and a snapshot has pixels.
     func park() {
-        guard webView.window == nil || webView.window === parking else { return }
+        // A window of its own keeps the page even while it is hidden: only a panel on an edge takes one back.
+        if let panel, webView.window === panel { return }
+        guard !isSeen || webView.window === parking else { return }
+        // Resting in a closed panel: it comes out, and the panel takes it back when it opens (`DockPageSlot`).
+        if webView.window !== parking { webView.removeFromSuperview() }
         let window = parking ?? NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: windowSize.width, height: windowSize.height),
                                          styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -369,7 +372,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
 
     /// A hidden ring press that decides to show itself after all.
     func showIfHidden() {
-        guard mode == .run, panel == nil else { return }
+        guard mode == .run, panel == nil, !closed else { return }
         parking?.orderOut(nil)
         parking = nil
         showPanel(near: NSEvent.mouseLocation)
@@ -415,6 +418,15 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         onClose?()
     }
 
+    /// Something it started is still going (a program, a scan, a recording, a window): it cannot be replaced by another instance.
+    var isBusy: Bool { holdsWork || panel?.isVisible == true }
+
+    /// The same without its own window: work that ends with the instance, whatever its page's process did.
+    var holdsWork: Bool {
+        // A call still going counts: a recording is the tool's only once its start has answered.
+        pendingCalls > 0 || interacting > 0 || !processes.isEmpty || !scans.isEmpty || recorder != nil || !WebGizmos.shared.windows(openedBy: self).isEmpty
+    }
+
     /// What a page holds that only that page can end. A save reloads a resident into this same
     /// instance, so the old page's watches, power assertions and key rules went on with no page
     /// left to end them: Keep Awake held the display awake past its time, Folder Hub added a
@@ -434,7 +446,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
 
     /// Its own window's frame, in points from the top-left of the main display; nil while it has none.
     var frameJSON: [String: Any]? {
-        guard let window = panel ?? webView.window, window !== parking else { return nil }
+        guard let window = panel ?? (isSeen ? webView.window : nil), window !== parking else { return nil }
         let frame = WindowsComponent.flipped((window as? WebGizmoPanel)?.surface ?? window.frame)
         return ["x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height]
     }
@@ -450,8 +462,37 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
 
     // MARK: - Page to app
 
+    private var ready = false
+    /// Counts the loads, so a recovery planned for one page does not reload the next.
+    private(set) var loads = 0
+    private(set) var waiting: [(event: String, data: [String: Any])] = []
+    private static let awaited: Set<String> = ["press", "message", "drop", "show"]
+
+    /// Takes over what another instance of the tool had accepted and not yet told its page.
+    func inherit(from old: WebGizmoInstance) {
+        waiting = old.waiting + waiting
+        old.waiting = []
+    }
+
+    /// The page asked for `event`: what came before it did is delivered now.
+    func heard(_ event: String) {
+        let due = waiting.filter { $0.event == event }
+        waiting.removeAll { $0.event == event }
+        due.forEach { emit($0.event, $0.data) }
+    }
+
+    private func becomeReady() {
+        ready = true
+        let due = waiting
+        waiting = []
+        due.forEach { emit($0.event, $0.data) }
+    }
+
     func emit(_ event: String, _ data: [String: Any]) {
         if event == "show" || event == "press" { opened = true }
+        // A page still loading has nobody listening yet: a tool pressed in the first second of a launch hears it when it can.
+        // Only what comes from outside: an answer to the page's own call has a page to hear it.
+        if !ready, Self.awaited.contains(event), !events.contains(event) { return waiting.append((event, data)) }
         webView.callAsyncJavaScript("window.gizmate && window.gizmate._emit(event, data)",
                                     arguments: ["event": event, "data": data], in: nil, in: .page, completionHandler: nil)
     }
@@ -471,12 +512,16 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
 
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         MainActor.assumeIsolated {
+            // The blank page a view made ahead was still loading when this one took it.
+            guard webView.url?.path != "/" else { return }
+            becomeReady()
             log("page loaded")
             lastActivity = Date()
             // A press's own run is not pictured: preview.png is the preview's or the resident's,
             // and encoding one on main was a hitch just as the person starts to read the answer.
             // A second window (`openWindow`) shows real content too, and is not the gizmo's picture.
-            if mode != .run, windowName == nil { snapshotWhenSettled(since: Date()) }
+            if mode != .run, windowName == nil { snapshotWhenSettled(since: Date(), keep: keepsPicture) }
+            keepsPicture = false
             if mode == .preview {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.dispose() }
             } else if mode == .run, !gizmo.window {
@@ -486,13 +531,30 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         }
     }
 
+    /// The page's process went (a crash, or macOS short of memory): a tool that lives on comes back.
+    nonisolated func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        MainActor.assumeIsolated {
+            log("error: the page's process ended")
+            guard !closed else { return }
+            // Nothing the page held can be let go by a page that is gone. Of its windows only the bare overlays go,
+            // which nothing else could remove; one the person works in (an editor) is a page of its own and stays.
+            releasePageResources()
+            WebGizmos.shared.windows(openedBy: self).filter { $0.panel?.glass == false }.forEach { $0.close() }
+            ready = false
+            if mode == .live, windowName == nil { WebGizmos.shared.revive(self) }
+        }
+    }
+
     nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        MainActor.assumeIsolated { log("error: navigation failed: \(error.localizedDescription)") }
+        MainActor.assumeIsolated { if !Self.isCancel(error) { log("error: navigation failed: \(error.localizedDescription)") } }
     }
 
     nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        MainActor.assumeIsolated { log("error: index.html did not load: \(error.localizedDescription)") }
+        MainActor.assumeIsolated { if !Self.isCancel(error) { log("error: index.html did not load: \(error.localizedDescription)") } }
     }
+
+    /// One load giving way to another (the blank page a view was made with): nothing went wrong.
+    nonisolated private static func isCancel(_ error: Error) -> Bool { (error as NSError).code == NSURLErrorCancelled }
 
     /// The bridge only ever serves this gizmo's own files: a link to the web
     /// opens in the browser instead of replacing the gizmo with a site.
@@ -558,18 +620,22 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     }
 
     /// Once no bridge call has been in flight for a second, or after 30 s.
-    private func snapshotWhenSettled(since loaded: Date) {
+    private func snapshotWhenSettled(since loaded: Date, keep: Bool) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self, !self.closed else { return }
             let settled = self.pendingCalls == 0 && Date().timeIntervalSince(self.lastActivity) >= 1
-            if settled || Date().timeIntervalSince(loaded) > 30 { self.snapshot() } else { self.snapshotWhenSettled(since: loaded) }
+            if settled || Date().timeIntervalSince(loaded) > 30 {
+                keep ? self.unpark() : self.snapshot()
+            } else {
+                self.snapshotWhenSettled(since: loaded, keep: keep)
+            }
         }
     }
 
     /// `.gizmate/preview.png`: what the page drew, on the dark surface it sits on.
     private func snapshot() {
         guard !closed else { return }
-        if webView.window == nil { park() }
+        if !isSeen { park() }
         let url = gizmo.folder.appending(path: ".gizmate/preview.png")
         webView.takeSnapshot(with: nil) { [weak self] image, error in
             MainActor.assumeIsolated {
@@ -591,15 +657,18 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
                 // press's real run wrote preview.png too, with whatever the person had selected.
                 if self.mode == .preview { try? Data().write(to: url.deletingLastPathComponent().appending(path: "preview-rendered")) }
                 self.log("wrote .gizmate/preview.png (\(Int(size.width))×\(Int(size.height)))")
-                // A resident's page leaves the parking window once it is pictured: a page
-                // nobody can see reports itself hidden, so it can stop work only a viewer needs.
-                if self.mode == .live, let parking = self.parking {
-                    self.webView.removeFromSuperview()
-                    parking.close()
-                    self.parking = nil
-                }
+                self.unpark()
             }
         }
+    }
+
+    /// A resident's page leaves the parking window once it is pictured: a page
+    /// nobody can see reports itself hidden, so it can stop work only a viewer needs.
+    private func unpark() {
+        guard mode == .live, let parking else { return }
+        if webView.window === parking { webView.removeFromSuperview() }
+        parking.close()
+        self.parking = nil
     }
 }
 
@@ -680,21 +749,64 @@ final class WebGizmoPanel: NSPanel {
             bar.frame = NSRect(x: 0, y: size.height - barHeight, width: size.width, height: barHeight)
             bar.autoresizingMask = [.width, .minYMargin]
             host.contentView.addSubview(bar)
+            titleLabel = bar.label
         }
         let root = DockContentView(frame: NSRect(origin: .zero, size: frame.size))
         root.addSubview(host)
         root.shadowMargin = margin
         contentView = root
         self.host = host
-        guard margin > 0 else { return }
-        // The margin is the window's too, and a click in it would land on nothing: the window takes the
-        // pointer only over the glass, as an edge panel does (`EdgeDockController.pointerMoved`).
+    }
+
+    /// A press's window built ahead of it, glass and bar laid out: that was a third of a press's wait.
+    private static var spare: WebGizmoPanel?
+
+    static func prepareSpare() {
+        guard spare == nil else { return }
+        let panel = WebGizmoPanel(content: NSView(), size: NSSize(width: 360, height: 280), bar: " ")
+        panel.contentView?.layoutSubtreeIfNeeded()
+        spare = panel
+    }
+
+    /// The window a ring press opens: the one built ahead, given its page, name and size.
+    static func pressed(content: NSView, size: NSSize, bar title: String) -> WebGizmoPanel {
+        defer { WebGizmoView.prepareSpare() }
+        guard let panel = spare, let page = panel.page, let holder = page.superview else {
+            let panel = WebGizmoPanel(content: content, size: size, bar: title)
+            InvisibilityState.apply(to: panel)
+            return panel
+        }
+        spare = nil
+        InvisibilityState.apply(to: panel)
+        panel.titleLabel?.stringValue = title
+        // Not displayed yet: it is laid out once, where it opens.
+        let whole = NSRect(x: 0, y: 0, width: size.width, height: size.height + panel.barHeight)
+        panel.setFrame(whole.insetBy(dx: -panel.margin, dy: -panel.margin), display: false)
+        content.frame = NSRect(origin: .zero, size: size)
+        content.autoresizingMask = [.width, .height]
+        holder.replaceSubview(page, with: content)
+        panel.page = content
+        return panel
+    }
+
+    private weak var titleLabel: NSTextField?
+
+    /// The margin is the window's too, and a click in it would land on nothing: the window takes the
+    /// pointer only over the glass, as an edge panel does (`EdgeDockController.pointerMoved`). Only while
+    /// it is on screen: each move of the pointer anywhere wakes whoever listens.
+    private func watchPointer() {
+        guard margin > 0, pointerMonitors.isEmpty else { return }
         let follow: (NSEvent) -> Void = { [weak self] _ in MainActor.assumeIsolated { self?.followPointer() } }
         pointerMonitors = [
             NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: follow),
             NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { follow($0); return $0 },
         ].compactMap { $0 }
-        followPointer()
+    }
+
+    override func orderOut(_ sender: Any?) {
+        super.orderOut(sender)
+        pointerMonitors.forEach(NSEvent.removeMonitor)
+        pointerMonitors = []
     }
 
     /// The glass, without the margin its shadow draws in.
@@ -713,6 +825,7 @@ final class WebGizmoPanel: NSPanel {
     /// Comes in as an edge panel does: fading in while it drifts a little into place, by the glass's
     /// own layer, never the window's frame or alpha (DESIGN.md §9, §12). Under Reduce Motion, only the fade.
     func arrive() {
+        watchPointer()
         guard let layer = host?.layer else { return }
         followPointer()
         let fade = CABasicAnimation(keyPath: "opacity")
@@ -792,13 +905,15 @@ final class WebGizmoPanel: NSPanel {
 /// panel's: close on the leading side, the tool's name in the middle, the page's
 /// own buttons and a pin on the trailing side. Pressing the bar anywhere else moves the window.
 final class WebGizmoWindowBar: NSView {
+    let label: NSTextField
+
     init(title: String, panel: WebGizmoPanel, model: WindowBarModel) {
+        label = NSTextField(labelWithString: title)
         super.init(frame: .zero)
         let close = FirstMouseHostingView(rootView: GlassBarButton(symbol: "xmark", help: "Close (⌘W)") { [weak panel] in panel?.onCancel?() })
         let trailing = FirstMouseHostingView(rootView: WindowBarTrailing(model: model,
             onItem: { [weak panel] index in panel?.onBarItem?(index) },
             onPin: { [weak panel] in panel?.pinned.toggle() }))
-        let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: 11, weight: .medium)
         label.textColor = .secondaryLabelColor
         label.lineBreakMode = .byTruncatingTail

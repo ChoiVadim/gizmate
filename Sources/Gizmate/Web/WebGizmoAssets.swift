@@ -12,13 +12,31 @@ enum WebGizmoAssets {
         let info: [String: Any] = ["id": gizmo.id, "name": gizmo.name, "places": places, "folder": gizmo.folder.path,
                                    "home": FileManager.default.homeDirectoryForCurrentUser.path, "edge": gizmo.edge?.rawValue ?? NSNull(),
                                    "mode": mode.rawValue, "preview": mode == .preview, "option": option ?? NSNull(), "window": window ?? NSNull()]
-        return script
-            .replacingOccurrences(of: "__GIZMO__", with: json(info))
-            .replacingOccurrences(of: "__STORAGE__", with: json(storage))
-            .replacingOccurrences(of: "__CSS__", with: json(css.replacingOccurrences(of: "__ACCENT__", with: accentHex)
-                .replacingOccurrences(of: "__RADIUS__", with: "\(windowRadius)")))
-            .replacingOccurrences(of: "__COMPONENTS__", with: WebComponentRegistry.js)
+        let values = ["__GIZMO__": json(info), "__STORAGE__": json(storage), "__CSS__": style(accent: accentHex, radius: windowRadius)]
+        return pieces.map { $0.utf8.count < 16 ? values[$0] ?? $0 : $0 }.joined()
     }
+
+    /// The script cut at its placeholders once: searching all of it for each of them was 2 ms a page.
+    @MainActor private static let pieces: [String] = {
+        var pieces = [script.replacingOccurrences(of: "__COMPONENTS__", with: WebComponentRegistry.js)]
+        for name in ["__GIZMO__", "__STORAGE__", "__CSS__"] {
+            pieces = pieces.flatMap { piece -> [String] in
+                guard let at = piece.range(of: name) else { return [piece] }
+                return [String(piece[..<at.lowerBound]), name, String(piece[at.upperBound...])]
+            }
+        }
+        return pieces
+    }()
+
+    /// The kit's CSS as a JavaScript string, the same for every page until the accent colour changes.
+    @MainActor private static func style(accent: String, radius: CGFloat) -> String {
+        let key = "\(accent) \(radius)"
+        if let known = styles[key] { return known }
+        let made = json(css.replacingOccurrences(of: "__ACCENT__", with: accent).replacingOccurrences(of: "__RADIUS__", with: "\(radius)"))
+        styles[key] = made
+        return made
+    }
+    @MainActor private static var styles: [String: String] = [:]
 
     /// The person's accent colour (System Settings › Appearance), as CSS:
     /// WebKit's own accent keywords stay blue whatever it is.

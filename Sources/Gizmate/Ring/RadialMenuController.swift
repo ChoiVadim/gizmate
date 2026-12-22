@@ -20,13 +20,19 @@ final class RadialActionMenuController {
     /// menu's own backdrop), its handler must see the menu still open and
     /// toggle it — dismissing here first would make that handler reopen.
     private weak var presenterWindow: NSWindow?
+    /// The last ring built, kept off screen between opens: its forty-odd glass discs cost a frame or
+    /// four to build and lay out, and the next ring is nearly always the same one. It is moved to
+    /// the pointer and handed the new items; a ring of another shape is built afresh and kept instead.
+    private static var kept: RadialActionMenuController?
+    /// Off screen, dissolved and ready to be opened again.
+    private var isParked = true
     /// One entry per ring position, `nil` where the slot is empty or its action
     /// isn't available right now. Positions are fixed: a missing slot leaves a
     /// gap instead of shifting its neighbours, so a button never moves — not
     /// when the user empties a slot, and not when the contextual Summarize
     /// button comes and goes between apps.
-    private let slots: [RingItem?]
-    private let onDismiss: () -> Void
+    private var slots: [RingItem?]
+    private var onDismiss: () -> Void
     /// Center of the panel in its own coordinates — the origin every offset and
     /// every cursor reading is measured from.
     private var panelCenter: NSPoint = .zero
@@ -40,7 +46,7 @@ final class RadialActionMenuController {
     private struct RingButton {
         let slotIndex: Int
         let offset: CGPoint
-        let item: RingItem
+        var item: RingItem
         let view: RadialMenuButtonView
         let bubble: RadialMenuLabelBubbleView?
     }
@@ -99,6 +105,66 @@ final class RadialActionMenuController {
     private var debugCursor: CGPoint?
     private let frameMeter = RingFrameMeter()
 
+    /// The ring centered on `anchor`, not shown yet: the kept one when it has the same buttons.
+    static func ring(
+        centeredOn anchor: NSPoint,
+        ignoring presenterWindow: NSWindow?,
+        slots: [RingItem?],
+        onDismiss: @escaping () -> Void
+    ) -> RadialActionMenuController {
+        if let kept, kept.isParked, RingItem.sameShape(kept.slots, slots) {
+            kept.reuse(at: anchor, ignoring: presenterWindow, slots: slots, onDismiss: onDismiss)
+            return kept
+        }
+        let made = RadialActionMenuController(centeredOn: anchor, ignoring: presenterWindow, slots: slots, onDismiss: onDismiss)
+        kept = made
+        return made
+    }
+
+    /// Builds the ring `slots` would open, folders included, and keeps it off screen: the first
+    /// open of a session costs what every other one does.
+    static func warm(slots: [RingItem?]) {
+        guard kept == nil else { return }
+        let made = ring(centeredOn: .zero, ignoring: nil, slots: slots, onDismiss: {})
+        made.panel.contentView?.layoutSubtreeIfNeeded()
+        made.warmOrbits()
+    }
+
+    private func reuse(at anchor: NSPoint, ignoring presenterWindow: NSWindow?, slots: [RingItem?], onDismiss: @escaping () -> Void) {
+        self.presenterWindow = presenterWindow
+        self.slots = slots
+        self.onDismiss = onDismiss
+        for index in ringButtons.indices {
+            guard let item = slots[ringButtons[index].slotIndex] else { continue }
+            ringButtons[index].item = item
+            ringButtons[index].view.show(item.image)
+            Self.hand(item, to: &orbits[ringButtons[index].slotIndex])
+        }
+        panel.setFrame(RadialMenuLayoutPolicy.panelFrame(anchor: anchor), display: false)
+        dress()
+    }
+
+    /// An orbit already built takes the new items behind its parent, by position.
+    private static func hand(_ parent: RingItem, to orbit: inout Orbit?) {
+        guard var built = orbit else { return }
+        built.items = parent.subItems.compactMap { $0 }
+        for (index, item) in built.items.enumerated() {
+            built.buttons[index].show(item.image)
+            hand(item, to: &built.children[index])
+        }
+        orbit = built
+    }
+
+    /// What can have changed since the ring was last on screen.
+    private func dress() {
+        InvisibilityState.apply(to: panel)
+        // The app forces darkAqua globally, but the ring's glass should match
+        // the SYSTEM look (Control Center behavior): inherited forced-dark
+        // renders the smoky dark glass variant even on a light-mode system.
+        let name: NSAppearance.Name = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" ? .darkAqua : .aqua
+        if panel.appearance?.name != name { panel.appearance = NSAppearance(named: name) }
+    }
+
     init(
         centeredOn anchor: NSPoint,
         ignoring presenterWindow: NSWindow?,
@@ -119,17 +185,11 @@ final class RadialActionMenuController {
         )
         panel.level = .gizmateOverlay
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        InvisibilityState.apply(to: panel)
+        panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
-        panel.ignoresMouseEvents = false
-        // The app forces darkAqua globally, but the ring's glass should match
-        // the SYSTEM look (Control Center behavior): inherited forced-dark
-        // renders the smoky dark glass variant even on a light-mode system.
-        let systemIsDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
-        panel.appearance = NSAppearance(named: systemIsDark ? .darkAqua : .aqua)
 
         container = RadialMenuBackdropView(
             frame: NSRect(origin: .zero, size: frame.size)
@@ -193,10 +253,15 @@ final class RadialActionMenuController {
         // ring moves by (see `RingMotion`), so the glass stood still while
         // its glyph flew out to it.
         panel.contentView = container
+        dress()
     }
 
     func show() {
         RingDebug.mark("show")
+        didClose = false
+        isParked = false
+        panel.alphaValue = 1
+        panel.ignoresMouseEvents = false
         panel.orderFrontRegardless()
         animateButtonsIn()
         installDismissMonitors()
@@ -277,18 +342,52 @@ final class RadialActionMenuController {
         // on the very first frame (verified frame-by-frame from a screen
         // recording). With the frames untouched there is nothing to appear
         // in the center; the whole ring just fades where it stands.
-        // The panel dies in the completion and is captured strongly, so the
-        // teardown outlives self (presenters drop their reference right after
+        // The panel leaves the screen in the completion, which holds self, so the
+        // teardown outlives the presenters (they drop their reference right after
         // calling close). Mouse events stop immediately.
         panel.ignoresMouseEvents = true
-        let panel = self.panel
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.15
             context.timingFunction = CAMediaTimingFunction(name: .easeIn)
             panel.animator().alphaValue = 0
         }, completionHandler: {
-            panel.close()
+            MainActor.assumeIsolated { self.park() }
         })
+    }
+
+    /// Dissolved: off the screen, with every button back as it was built, for the next open.
+    private func park() {
+        panel.orderOut(nil)
+        pendingOrbit?.cancel()
+        pendingOrbit = nil
+        pick = nil
+        openOrbitSlot = nil
+        openChildIndex = nil
+        refreshHighlights()
+        // Set through the animator, in no time: a fade still running would finish on the next open.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            func clear(_ bubble: RadialMenuLabelBubbleView?) { bubble?.animator().alphaValue = 0 }
+            for index in ringButtons.indices {
+                clear(ringButtons[index].bubble)
+                ringButtons[index].view.settle()
+                ringButtons[index].item = ringButtons[index].item.hollow
+            }
+            func reset(_ orbit: Orbit) -> Orbit {
+                var orbit = orbit
+                orbit.buttons.forEach { $0.fly(landing: false, parked: .zero, animated: false); $0.settle() }
+                orbit.bubbles.forEach(clear)
+                orbit.items = orbit.items.map(\.hollow)
+                orbit.children = orbit.children.mapValues(reset)
+                return orbit
+            }
+            orbits = orbits.mapValues(reset)
+        }
+        // What the presses would have carried (the selected text) goes with the ring, not with the next one.
+        slots = slots.map { $0?.hollow }
+        onDismiss = {}
+        onCenterHoverChange = nil
+        isParked = true
     }
 
     private func dismiss() {
@@ -322,7 +421,7 @@ final class RadialActionMenuController {
 
     private func warmOrbits() {
         DispatchQueue.main.async { [weak self] in
-            guard let self, !self.didClose,
+            guard let self,
                   let next = self.ringButtons.first(where: { $0.item.expandsOnHover && self.orbits[$0.slotIndex] == nil })
             else { return }
             _ = self.orbit(at: next.slotIndex)

@@ -4,8 +4,9 @@ extension WebGizmos {
     /// The ring's slots, as `layout.json` arranges them. A ring gizmo it does
     /// not name goes in the folder holding "*", else in a gap, and when there
     /// is no gap left the last one fans out the rest.
-    func ringSlots(press: @escaping (WebGizmo, String?) -> Void, dismiss: @escaping () -> Void) -> [RingItem?] {
-        let front = NSWorkspace.shared.frontmostApplication
+    /// `warming`: for a ring built ahead of any press, which has no app to be over and must not ask a browser for its address.
+    func ringSlots(warming: Bool = false, press: @escaping (WebGizmo, String?) -> Void, dismiss: @escaping () -> Void) -> [RingItem?] {
+        let front = warming ? nil : NSWorkspace.shared.frontmostApplication
         let frontApp = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
         let available = ringGizmos(front: frontApp)
         let byID = Dictionary(uniqueKeysWithValues: available.map { ($0.id, $0) })

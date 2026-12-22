@@ -431,6 +431,8 @@ extension GizmateApp {
     /// Gizmate lives in the menu bar, so closing the window must not kill it — users
     /// quit via the status-bar "Quit Gizmate" item.
     func installMainMenu() {
+        guard !menuInstalled else { return }
+        menuInstalled = true
         let mainMenu = NSMenu()
 
         // The first submenu is always treated as the application menu; the system

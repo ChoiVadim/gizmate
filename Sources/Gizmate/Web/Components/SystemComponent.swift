@@ -18,6 +18,7 @@ enum SystemComponent: WebGizmoComponent {
           idle: () => post('system.idle'),
           on: (type, fn) => {
             if (typeof type === 'function') { fn = type; type = null }
+            if (!type || [].concat(type).includes('screenCapture')) post('subscribe', { event: '\(SystemEventsHub.captureEvent)' });
             sub('system', (event) => { if (!type || [].concat(type).includes(event.type)) fn(event) });
           },
         },
@@ -391,16 +392,33 @@ final class SystemEventsHub {
         }, nil).takeRetainedValue()
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .defaultMode)
         powerSource = source
-        // No notification says a screen share started; the menu bar's privacy indicator does, so it is read every 2 s.
+    }
+
+    /// What a page that wants `system.on('screenCapture')` subscribes to besides "system".
+    static let captureEvent = "system.screenCapture"
+    private var captureWatch: Timer?
+
+    /// No notification says a screen share started; the menu bar's privacy indicator does, so it is read every
+    /// 2 s, four questions to Control Center each time, and only while a page wants the answer. The first look is
+    /// taken as the page subscribes: a share that starts right after it is a change.
+    func startWatchingCapture() {
+        guard captureWatch == nil else { return }
         var capturing = ScreenCaptureIndicator.isOn()
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+        let watch = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
+                guard WebGizmos.shared.allInstances.contains(where: { $0.events.contains(Self.captureEvent) }) else {
+                    timer.invalidate()
+                    self?.captureWatch = nil
+                    return
+                }
                 let now = ScreenCaptureIndicator.isOn()
                 guard now != capturing else { return }
                 capturing = now
                 Self.send("screenCapture", ["active": now])
             }
         }
+        watch.tolerance = 0.5
+        captureWatch = watch
     }
 
     static func send(_ type: String, _ detail: [String: Any] = [:]) {

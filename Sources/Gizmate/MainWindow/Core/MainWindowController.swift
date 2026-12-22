@@ -92,8 +92,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if let section { bridge.section = section }
         // Re-detect engine health (not just copy cached state) so the setup card
         // is current — e.g. Ollama uninstalled / its server stopped since launch.
-        bridge.host?.refreshBootstrap()
-        bridge.refreshFromHost()
+        refresh()
         showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -101,8 +100,21 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) {
         // Pick up changes made elsewhere (e.g. the status-bar menu, or Ollama
         // being quit/uninstalled) while away — re-detect, then sync the UI.
-        bridge.host?.refreshBootstrap()
-        bridge.refreshFromHost()
+        refresh()
+    }
+
+    private var refreshes = false
+
+    /// Opening the window also makes it key: one check, which starts three command-line tools, is enough for
+    /// both, and it waits for the window's first frame.
+    private func refresh() {
+        guard !refreshes else { return }
+        refreshes = true
+        DispatchQueue.main.async { [self] in
+            refreshes = false
+            bridge.host?.refreshBootstrap()
+            bridge.refreshFromHost()
+        }
     }
 
     nonisolated func windowWillClose(_ notification: Notification) {

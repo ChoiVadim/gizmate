@@ -9,6 +9,11 @@ import WebKit
 final class WebGizmoSchemes: NSObject, WKURLSchemeHandler {
     static let schemes = ["sf", "thumb"]
     private var live = Set<ObjectIdentifier>()
+    private static let symbols: NSCache<NSString, NSData> = {
+        let cache = NSCache<NSString, NSData>()
+        cache.totalCostLimit = 4_000_000
+        return cache
+    }()
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         let id = ObjectIdentifier(task)
@@ -18,8 +23,13 @@ final class WebGizmoSchemes: NSObject, WKURLSchemeHandler {
             item.value.map { (item.name, $0) } } ?? [], uniquingKeysWith: { $1 })
         let size = CGFloat(Double(query["size"] ?? "") ?? (url.scheme == "sf" ? 14 : 128))
         if url.scheme == "sf" {
-            finish(task, Self.symbol(url.host ?? "", size: size, weight: Self.weights[query["weight"] ?? ""] ?? .regular,
-                                     color: NSColor(hex: query["color"] ?? "#ffffff") ?? .white).map(Self.pointSized))
+            // Kept: the shipped tools ask for some two hundred, mostly the same, and each was drawn and packed again on the main thread.
+            let key = url.absoluteString as NSString
+            if let known = Self.symbols.object(forKey: key) { return finish(task, known as Data) }
+            let made = Self.symbol(url.host ?? "", size: size, weight: Self.weights[query["weight"] ?? ""] ?? .regular,
+                                   color: NSColor(hex: query["color"] ?? "#ffffff") ?? .white).map(Self.pointSized)
+            if let made { Self.symbols.setObject(made as NSData, forKey: key, cost: made.count) }
+            finish(task, made)
             return
         }
         let file = URL(fileURLWithPath: url.path.removingPercentEncoding ?? url.path)

@@ -54,6 +54,21 @@ struct RingItem {
     /// like any other and runs its own handler.
     var expandsOnHover: Bool { subItems.contains { $0 != nil } }
 
+    /// The same button with nothing behind it to run.
+    var hollow: RingItem {
+        RingItem(label: label, image: image, handler: {}, subItems: subItems.map { $0?.hollow }, firesOnClick: firesOnClick)
+    }
+
+    /// Whether a ring built for `a` can show `b`: the same buttons, by label, in the same places,
+    /// with the same fans behind them. Pictures and handlers are swapped in place.
+    static func sameShape(_ a: [RingItem?], _ b: [RingItem?]) -> Bool {
+        guard a.count == b.count else { return false }
+        return zip(a, b).allSatisfy { a, b in
+            guard let a, let b else { return a == nil && b == nil }
+            return a.label == b.label && sameShape(a.subItems, b.subItems)
+        }
+    }
+
     /// Builds a ring item from an SF Symbol, applying the same fixed
     /// size/weight the ring has always rendered its glyphs at.
     static func symbol(_ name: String, label: String, handler: @escaping () -> Void) -> RingItem {
@@ -67,8 +82,18 @@ struct RingItem {
 /// Renders a short word badge ("Today", "Week", "Month") as an `NSImage` for
 /// the time-range ring buttons, which otherwise expect an SF Symbol image.
 /// Auto-fits the font so the word fills the circle without clipping.
+@MainActor
 enum RingTextBadge {
+    private static let images = NSCache<NSString, NSImage>()
+
     static func image(_ text: String) -> NSImage {
+        if let known = images.object(forKey: text as NSString) { return known }
+        let made = draw(text)
+        images.setObject(made, forKey: text as NSString)
+        return made
+    }
+
+    private static func draw(_ text: String) -> NSImage {
         let d = RadialMenuLayoutPolicy.buttonDiameter
         let size = NSSize(width: d, height: d)
         let maxWidth: CGFloat = d - 14

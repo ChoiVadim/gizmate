@@ -73,11 +73,11 @@ struct ToolsPage: View {
     }
 
     private func grid(_ gizmos: [WebGizmo]) -> some View {
-        // A plain grid, not a lazy one: 53 cards are cheap, and LazyVGrid's
-        // estimated row heights opened the page scrolled halfway down.
-        Grid(horizontalSpacing: 12, verticalSpacing: 12) {
+        // Rows built as they come into sight. A lazy stack of rows and not a LazyVGrid, whose
+        // estimated row heights opened the page scrolled halfway down; these rows are all one height.
+        LazyVStack(spacing: 12) {
             ForEach(Array(stride(from: 0, to: gizmos.count, by: Self.columns)), id: \.self) { start in
-                GridRow {
+                HStack(spacing: 12) {
                     ForEach(start..<start + Self.columns, id: \.self) { index in
                         if index < gizmos.count {
                             let gizmo = gizmos[index]
@@ -86,10 +86,11 @@ struct ToolsPage: View {
                             ToolCard(gizmo: gizmo, places: library.places(of: gizmo), on: library.isOn(gizmo)) { opened = gizmo }
                                 .id(gizmo.id)
                         } else {
-                            Color.clear.frame(height: 1)
+                            Color.clear.frame(maxWidth: .infinity).frame(height: 1)
                         }
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

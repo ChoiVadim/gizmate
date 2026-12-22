@@ -766,6 +766,8 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
 
         case "subscribe":
             if !(preview && string("event") == "clipboard") { instance.events.insert(string("event")) }
+            instance.heard(string("event"))
+            if string("event") == SystemEventsHub.captureEvent { SystemEventsHub.shared.startWatchingCapture() }
             return true
 
         case "quickLook":

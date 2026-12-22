@@ -25,6 +25,45 @@ final class WebGizmoReloadTests: XCTestCase {
         XCTAssertTrue(instance.recorder === recording, "a save must not end a running recording")
     }
 
+    /// The page of a tool's own window stays in it while it is hidden: taken out by a save, the next card came up empty.
+    func testASaveLeavesThePageInItsOwnHiddenWindow() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "card-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"name": "Card", "icon": "doc", "place": "background"}"#.utf8).write(to: folder.appending(path: "gizmo.json"))
+        try Data("<p>card</p>".utf8).write(to: folder.appending(path: "index.html"))
+        let instance = WebGizmoInstance(gizmo: try WebGizmo.load(id: "card", folder: folder), mode: .live, storage: [:])
+        instance.showFloating(["frame": ["x": -9000, "y": -9000, "width": 200, "height": 100]])
+        let window = try XCTUnwrap(instance.webView.window)
+        instance.hidePanel()
+        instance.park()
+        XCTAssertTrue(instance.webView.window === window)
+        instance.close()
+    }
+
+    /// A press accepted while the page was gone reaches the page that comes, also when that is another instance.
+    func testAPressWaitsForThePageAndSurvivesAReloadAndAReplacement() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "waits-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"name": "Waits", "icon": "doc", "place": "background"}"#.utf8).write(to: folder.appending(path: "gizmo.json"))
+        try Data("<p>waits</p>".utf8).write(to: folder.appending(path: "index.html"))
+        let gizmo = try WebGizmo.load(id: "waits", folder: folder)
+        let old = WebGizmoInstance(gizmo: gizmo, mode: .live, storage: [:]), new = WebGizmoInstance(gizmo: gizmo, mode: .live, storage: [:])
+        old.emit("press", ["selection": "important"])
+        old.emit("clipboard", [:])
+        XCTAssertEqual(old.waiting.map(\.event), ["press"], "only what comes from outside waits")
+        old.load()
+        XCTAssertEqual(old.waiting.count, 1)
+
+        new.inherit(from: old)
+        XCTAssertEqual(new.waiting.first?.data["selection"] as? String, "important")
+        XCTAssertTrue(old.waiting.isEmpty)
+        new.events.insert("press")
+        new.heard("press")
+        XCTAssertTrue(new.waiting.isEmpty, "told once the page listens")
+        old.close()
+        new.close()
+    }
+
     /// A preview whose page is gone by the time it loads ends at once: nothing else would end it.
     func testAPreviewWithNoPageLeftEnds() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "gone-\(UUID().uuidString)")

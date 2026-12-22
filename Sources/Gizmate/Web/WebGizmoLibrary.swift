@@ -18,6 +18,21 @@ enum WebGizmoLibrary {
     static func seed(into root: URL) {
         guard let bundled else { return }
         let fm = FileManager.default
+        // The same app as last time has nothing new to bring: reading every shipped file twice to
+        // find that out was a fifth of the launch.
+        let stamp = root.appending(path: ".seeded-from")
+        guard (try? Data(contentsOf: stamp)) != state(of: root, from: bundled) || !fm.fileExists(atPath: root.appending(path: ".seeded.json").path)
+        else { return }
+        // Read again after, and only once every tool here has the app's version beside it, or waiting for the
+        // person: a pass that could not write something is done again next time.
+        defer {
+            let done = ((try? fm.contentsOfDirectory(atPath: bundled.path)) ?? []).allSatisfy { name in
+                let tool = root.appending(path: name), new = bundled.appending(path: name)
+                return name.contains(".") || !fm.fileExists(atPath: tool.path)
+                    || [shipped, waiting].contains { fm.contentsEqual(atPath: tool.appending(path: $0).path, andPath: new.path) }
+            }
+            if done { try? state(of: root, from: bundled).write(to: stamp, options: .atomic) }
+        }
         let record = root.appending(path: ".seeded.json")
         var seeded = (try? Data(contentsOf: record)).flatMap { try? JSONDecoder().decode(Set<String>.self, from: $0) } ?? []
         let layoutFile = root.appending(path: "layout.json")
@@ -47,6 +62,25 @@ enum WebGizmoLibrary {
         try? encoder.encode(mine).write(to: layoutFile, options: .atomic)
     }
 
+    /// What the app ships, and what each tool here was last brought to: by each file's path, size and date.
+    /// A tool brought back from a backup, or one whose update did not land, makes it another state.
+    static func state(of root: URL, from bundled: URL) -> Data {
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
+        var lines: [String] = []
+        func add(_ folder: URL) {
+            let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys))
+            while let url = files?.nextObject() as? URL {
+                let values = try? url.resourceValues(forKeys: keys)
+                lines.append("\(url.path) \(values?.fileSize ?? 0) \(values?.contentModificationDate?.timeIntervalSince1970 ?? 0)")
+            }
+        }
+        add(bundled)
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: bundled.path)) ?? [] {
+            for place in [shipped, waiting] { add(root.appending(path: name).appending(path: place)) }
+        }
+        return Data(SHA256.hash(data: Data(lines.sorted().joined(separator: "\n").utf8)))
+    }
+
     /// Brings one shipped tool to the version in `bundled`, leaving alone every file the person changed.
     static func update(_ id: String, from bundled: URL, in root: URL, known: Set<String> = everShipped) {
         let fm = FileManager.default
@@ -74,13 +108,21 @@ enum WebGizmoLibrary {
             if files(update) != new { replace(update, with: next) }
             return
         }
-        for (path, data) in writes { put(data, at: folder.appending(path: path)) }
+        // What the next update is measured from moves on only once the tool itself has.
+        guard writes.reduce(true, { put($1.1, at: folder.appending(path: $1.0)) && $0 }) else { return }
         if old != new { replace(base, with: next) }
         try? fm.removeItem(at: update)
     }
 
     /// Whether a new version of the tool in `folder` waits for the person to choose.
     static func hasUpdate(_ folder: URL) -> Bool { FileManager.default.fileExists(atPath: folder.appending(path: waiting).path) }
+
+    /// Whether the tool in `folder` is, file for file, the one in the app, so its code is known to be ours.
+    static func isAsShipped(_ folder: URL, from bundled: URL? = bundled) -> Bool {
+        guard let ours = bundled?.appending(path: folder.lastPathComponent),
+              let paths = FileManager.default.subpaths(atPath: ours.path), !paths.isEmpty else { return false }
+        return paths.allSatisfy { FileManager.default.contentsEqual(atPath: ours.appending(path: $0).path, andPath: folder.appending(path: $0).path) }
+    }
 
     /// Their version stays, and the waiting one becomes what the next update is measured from.
     static func keepMine(_ folder: URL) {
@@ -132,10 +174,14 @@ enum WebGizmoLibrary {
     }
 
     /// Writes `data` at `url`, or removes the file when there is none.
-    private static func put(_ data: Data?, at url: URL) {
-        guard let data else { try? FileManager.default.removeItem(at: url); return }
+    @discardableResult
+    private static func put(_ data: Data?, at url: URL) -> Bool {
+        guard let data else {
+            try? FileManager.default.removeItem(at: url)
+            return !FileManager.default.fileExists(atPath: url.path)
+        }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: url, options: .atomic)
+        return (try? data.write(to: url, options: .atomic)) != nil
     }
 
     private static func replace(_ target: URL, with source: URL) {

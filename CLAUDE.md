@@ -167,6 +167,10 @@ pkill -x Gizmate ; swift build && swift run Gizmate
 - `bash Scripts/build-app-bundle.sh` (`dist/Gizmate.app` and the DMG) is only for releases, for testing
   updates, and for a feature whose permissions must belong to `com.gizmate.app` rather than the shell.
 - The app is shared with Vadim and with other sessions. Say so whenever you restart it.
+- **Speed is measured, never felt.** `GIZMATE_PERF=out.json` (`App/PerfRun.swift`) walks the real app through a launch, the
+  ring, the edges, presses, the window and rest, and `Scripts/perf/` seeds a home and runs it. Compare two release builds of
+  one commit, in turns, on a quiet Mac. The ring, an edge's glass, the page last shown on it and one blank page are kept
+  between uses, and a launch starts pages one a turn, so anything slow added to those paths shows there first.
 - A `swift run` from inside Claude Code inherits `ANTHROPIC_*` / `CLAUDE_*`; `CLITools.environment` strips
   them before any CLI starts, and a manual probe of `claude` must too, or it measures somebody else's endpoint.
 - The README's picture is `docs/screenshots/social-preview.png`; `site/assets/og.png` is the same file, and so

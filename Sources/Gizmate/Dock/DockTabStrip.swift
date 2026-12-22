@@ -48,6 +48,7 @@ struct DockTabStrip: View {
                     isActive: item.id == selection.id,
                     edge: edge,
                     showsPlate: inPanel,
+                    reveal: selection.reveal,
                     onPick: { if !drag.swallowsClick { onPick(item.id) } },
                     onPull: { (onPull ?? onPick)(item.id) }
                 )
@@ -77,6 +78,7 @@ private struct DockTab: View {
     let isActive: Bool
     let edge: DockEdge
     let showsPlate: Bool
+    let reveal: Int
     let onPick: () -> Void
     let onPull: () -> Void
 
@@ -116,6 +118,7 @@ private struct DockTab: View {
         }
         .plainButton()
         .onHover { hovering = $0 }
+        .onChange(of: reveal) { hovering = false }
         // Pulling only opens; clicking the active tab can close the surface.
         .simultaneousGesture(
             DragGesture(minimumDistance: 1)

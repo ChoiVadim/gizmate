@@ -153,3 +153,78 @@ final class ActionMenuItem: NSMenuItem {
 
     @objc private func run() { handler() }
 }
+
+// MARK: - Made ahead
+
+extension WebGizmoView {
+    /// A blank page with its WebContent process already running. Starting that process was most of a
+    /// ring press's wait, so one is always kept ahead of the next press.
+    private static var spare: WebGizmoView?
+    private static var making: DispatchWorkItem?
+    private static let pool = WKProcessPool()
+
+    /// The pages of each group still open: the group's next page shares its process with any of them.
+    private static var mates: [String: [Mate]] = [:]
+    private struct Mate { weak var view: WebGizmoView? }
+
+    /// A view for a gizmo's page: the one made ahead, or a new one when it is taken. Pages of one `group`
+    /// share a WebContent process: some twenty tools with one each were 350 MB and most of a launch.
+    static func fresh(size: NSSize, group: String? = nil) -> WebGizmoView {
+        if let group {
+            let open = (mates[group] ?? []).filter { $0.view != nil }
+            let view = make(size: size, beside: open.first?.view)
+            mates[group] = open + [Mate(view: view)]
+            return view
+        }
+        // Only once its blank page is in: a file loaded over one still coming was refused ("Cannot open file"),
+        // and the press with it. Not ready yet, it is left for the next.
+        // One whose process never came up will not either: another is made in its place.
+        if let view = spare, view.url == nil, !view.isLoading { spare = nil; prepareSpare() }
+        guard let view = spare, view.url != nil, !view.isLoading else { return make(size: size) }
+        spare = nil
+        view.setFrameSize(size)
+        prepareSpare()
+        return view
+    }
+
+    /// Makes the next one, once the page that took the last has had the main thread to itself.
+    static func prepareSpare(after delay: TimeInterval = 0.15) {
+        PerfRun.spares = { spare.map { [$0] } ?? [] }
+        making?.cancel()
+        let work = DispatchWorkItem {
+            // On a turn of its own, so neither holds up the page that was just opened.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { WebGizmoPanel.prepareSpare() }
+            guard spare == nil else { return }
+            let view = make(size: NSSize(width: 360, height: 280))
+            // From a file, as every gizmo is: WebKit gives a page of another kind of origin another process.
+            view.loadHTMLString("<!doctype html>", baseURL: URL(fileURLWithPath: "/"))
+            spare = view
+        }
+        making = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private static func make(size: NSSize, beside mate: WebGizmoView? = nil) -> WebGizmoView {
+        let config = WKWebViewConfiguration()
+        // One pool for every page, whatever its header says about pools no longer mattering: a pool of its
+        // own had WebKit read every font the person installed again, on the main thread, for each page.
+        config.processPool = pool
+        let related = NSSelectorFromString("_setRelatedWebView:") // WebKit SPI; absent means a process each, as before
+        if let mate, config.responds(to: related) { config.perform(related, with: mate) }
+        // A gizmo is the person's own code, from their own disk: it reads any
+        // file (a screenshot, a download) and fetches any site, like their shell.
+        config.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
+        config.setValue(true, forKey: "allowUniversalAccessFromFileURLs")
+        config.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        // A hidden resident still keeps its timers: a pomodoro on a closed edge.
+        config.preferences.inactiveSchedulingPolicy = .none
+        // A page without <meta charset> is read as Latin-1, which turns every "—" in a prompt into "â€”".
+        let encoding = Selector(("_setDefaultTextEncodingName:"))
+        if config.preferences.responds(to: encoding) { config.preferences.perform(encoding, with: "UTF-8") }
+        let schemes = WebGizmoSchemes()
+        for scheme in WebGizmoSchemes.schemes { config.setURLSchemeHandler(schemes, forURLScheme: scheme) }
+        let view = WebGizmoView(frame: NSRect(origin: .zero, size: size), configuration: config)
+        view.setValue(false, forKey: "drawsBackground")
+        return view
+    }
+}

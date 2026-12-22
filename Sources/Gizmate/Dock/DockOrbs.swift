@@ -64,6 +64,11 @@ enum DockOrbs {
         }
     }
 
+    /// Back in place after `flyBack`, which holds them away.
+    static func settle(_ column: NSView) {
+        for disc in column.subviews { ["flyBack", "flyBackFade", "flyOut", "flyOutFade"].forEach { disc.layer?.removeAnimation(forKey: $0) } }
+    }
+
     /// The discs as they stand, top first: a reorder moves them without moving them in `subviews`.
     private static func topFirst(_ column: NSView) -> [NSView] {
         column.subviews.sorted { $0.frame.minY > $1.frame.minY }
@@ -291,6 +296,7 @@ private struct OrbButton: View {
         }
         .plainButton()
         .onHover { hovering = $0 }
+        .onChange(of: selection.reveal) { hovering = false }
         // The window's space: the disc moves by its layer, its view stays where it was placed.
         .simultaneousGesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
             .onChanged { reorder.drag(item.id, down: $0.translation.height) }

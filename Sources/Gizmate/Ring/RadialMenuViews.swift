@@ -162,6 +162,11 @@ final class RadialMenuButtonView: NSView {
         nil
     }
 
+    /// The same button for another item: only a different picture is drawn.
+    func show(_ image: NSImage) {
+        if iconView.image !== image { iconView.image = image }
+    }
+
     override var wantsUpdateLayer: Bool { true }
 
     // A smaller cousin of the floating button's halo — enough to lift the
@@ -218,6 +223,12 @@ final class RadialMenuButtonView: NSView {
             "ringSwell", from: .scale(on ? 1 : 1 / 1.16, of: iconView.layer), to: .scale(1 / scale, of: iconView.layer),
             holds: on, duration: RingMotion.out, timing: RingMotion.spring
         )
+    }
+
+    /// At rest at once, whatever it was in the middle of.
+    func settle() {
+        swollen = false
+        for view in [discView, iconView] { view.layer?.removeAnimation(forKey: "ringSwell") }
     }
 
     private var swollen = false

@@ -31,8 +31,7 @@ extension GizmateApp {
         let cursor = point ?? NSEvent.mouseLocation
         let offsetX = 5 + AskGizmateFloatingTargetPresentationPolicy.buttonSize / 2
         let offsetY = AskGizmateFloatingTargetPresentationPolicy.buttonSize / 2 + 5
-        let button = FloatingTranslateButtonController(screenPoint: NSPoint(x: cursor.x - offsetX, y: cursor.y + offsetY),
-                                                       selectedText: "")
+        let button = FloatingTranslateButtonController.quickMenuHub(at: NSPoint(x: cursor.x - offsetX, y: cursor.y + offsetY))
         button.onMenuClosed = { [weak self, weak button] in
             button?.fadeOutAndClose()
             self?.quickMenuButton = nil

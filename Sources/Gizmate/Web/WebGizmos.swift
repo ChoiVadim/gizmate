@@ -35,7 +35,6 @@ final class WebGizmos: ObservableObject {
         self.app = app
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         WebGizmoLibrary.seed(into: root)
-        WebGizmoAssets.writeAgentFiles(into: root)
         clipboard.onChange = { [weak self] change in self?.clipboardChanged(change) }
         watchNotes(app.notesStore)
         SystemEventsHub.shared.start()
@@ -49,7 +48,41 @@ final class WebGizmos: ObservableObject {
         watch()
         loadLayout()
         let ids = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-        batched { ids.filter { !$0.hasPrefix(".") && !$0.contains(".") }.forEach { reload($0, launching: true) } }
+        // Every tool is known at once, for the ring and the shortcuts; their pages come one a turn of the
+        // run loop after that, so the menu bar, the ring and the edges answer while they load.
+        for id in ids where !id.hasPrefix(".") && !id.contains(".") {
+            if register(id) != nil { waking.append(id) }
+        }
+        wakeNext()
+    }
+
+    /// Tools whose pages this launch has not started yet.
+    private var waking: [String] = []
+
+    private func wakeNext() {
+        // A timer, not `main.async`: the main queue runs what is added to it before it lets the run loop
+        // turn, so a chain of those would hold every click and frame until the last page.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.002) { [self] in
+            if let id = waking.first {
+                wake(id)
+                return wakeNext()
+            }
+            rebuildDocks()
+            WebGizmoAssets.writeAgentFiles(into: root)
+            WebGizmoView.prepareSpare()
+            app?.installMainMenu()
+            // The edges' glass, one a turn too, when the pages are done with the main thread.
+            for (index, dock) in (app?.dockControllers ?? []).enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1 + Double(index) * 0.15) { dock.warm() }
+            }
+        }
+    }
+
+    /// Starts a tool's page now, if the launch has not come to it.
+    private func wake(_ id: String) {
+        guard let index = waking.firstIndex(of: id) else { return }
+        waking.remove(at: index)
+        if live[id] == nil, let gizmo = gizmos[id] { begin(gizmo, launching: true) }
     }
 
     /// The gizmos and the layout as they are on disk, running none of them: enough to draw the window's pages.
@@ -63,6 +96,8 @@ final class WebGizmos: ObservableObject {
     // MARK: - Where they live
 
     func dockItems(on edge: DockEdge) -> [DockItem] {
+        // Asked for in the first moments of a launch: this edge's pages come first.
+        for id in waking where gizmos[id].map({ shows($0, on: edge) }) == true { wake(id) }
         let named = layout.ids(on: edge)
         let mine = gizmos.values.filter { shows($0, on: edge) }
         let ordered = mine.sorted { a, b in
@@ -79,7 +114,10 @@ final class WebGizmos: ObservableObject {
                 ? { [weak instance] paths in instance?.emit("drop", ["paths": paths, "x": 0, "y": 0, "option": false, "tab": true]) } : nil
             return DockItem(id: Self.dockID(gizmo.id), title: gizmo.name, icon: gizmo.icon,
                             preferredTopHeight: edge == .top ? { [weak instance] _ in instance?.fitHeight ?? height } : nil, receiveFiles: receive,
-                            reshow: { [weak instance] in instance?.emit("show", [:]) }) { instance.viewForDock() }
+                            reshow: { [weak instance] in instance?.emit("show", [:]) }) { [weak self] in
+                                // By name: kept glass holds its items, and an edit may have given the tool a new page since.
+                                self?.live[gizmo.id]?.viewForDock() ?? NSView()
+                            }
         }
     }
 
@@ -144,6 +182,7 @@ final class WebGizmos: ObservableObject {
     /// other gizmo gets a fresh page.
     func press(_ gizmo: WebGizmo, option: String? = nil, armedText: String = "", extra: [String: Any] = [:], files: [String] = []) {
         guard let app else { return }
+        wake(gizmo.id)
         let front = NSWorkspace.shared.frontmostApplication
         let source = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
         let armed = armedText.isEmpty ? (app.translateButtonController?.selectedText ?? "") : armedText
@@ -189,6 +228,7 @@ final class WebGizmos: ObservableObject {
             return true
         case "show":
             if gizmo.edge != nil { return show(gizmo) }
+            wake(gizmo.id)
             guard let instance = live[gizmo.id] else { return false }
             instance.showFloating([:])
             return true
@@ -201,7 +241,8 @@ final class WebGizmos: ObservableObject {
     @discardableResult
     func show(_ gizmo: WebGizmo) -> Bool {
         guard let app else { return false }
-        let edge = DockEdge.allCases.first { dockItems(on: $0).contains { $0.id == Self.dockID(gizmo.id) } }
+        // By where the layout puts it: asking each edge for its tabs starts every page still waiting there.
+        let edge = DockEdge.allCases.first { shows(gizmo, on: $0) }
         guard let edge, let dock = app.dockControllers.first(where: { $0.edge == edge }) else { return false }
         return dock.reveal(itemID: Self.dockID(gizmo.id))
     }
@@ -249,7 +290,8 @@ final class WebGizmos: ObservableObject {
 
     /// The page a message to a gizmo goes to: an edge or background gizmo's, or a ring press still open.
     func mainPage(_ gizmoID: String) -> WebGizmoInstance? {
-        live[gizmoID] ?? transient.values.first { $0.gizmo.id == gizmoID && $0.windowName == nil && $0.mode == .run }
+        wake(gizmoID)
+        return live[gizmoID] ?? transient.values.first { $0.gizmo.id == gizmoID && $0.windowName == nil && $0.mode == .run }
     }
 
     func keep(_ instance: WebGizmoInstance) {
@@ -303,12 +345,19 @@ final class WebGizmos: ObservableObject {
 
     // MARK: - Files
 
-    private func reload(_ id: String, launching: Bool = false) {
+    private func reload(_ id: String) {
+        waking.removeAll { $0 == id }
         // A save reloads the main page, and its second windows would keep the old code: they go, and it opens them again.
         transient.values.filter { $0.gizmo.id == id && $0.windowName != nil }.forEach { $0.close() }
         // So does a preview still settling, whatever this save turns out to be (broken, now a resident,
         // a newer preview): its older picture must not land last.
         transient.values.filter { $0.gizmo.id == id && $0.mode == .preview }.forEach { $0.dispose() }
+        if let gizmo = register(id) { begin(gizmo, launching: false) }
+        rebuildDocks()
+    }
+
+    /// Reads a tool's gizmo.json and what it chose, or forgets the tool.
+    private func register(_ id: String) -> WebGizmo? {
         let folder = root.appending(path: id, directoryHint: .isDirectory)
         let gizmo: WebGizmo
         do {
@@ -321,11 +370,17 @@ final class WebGizmos: ObservableObject {
                 WebGizmoInstance.writeLog(folder.appending(path: ".gizmate/log.txt"), fresh: true,
                                           "Not loaded: \(error.localizedDescription)")
             }
-            rebuildDocks(); return
+            return nil
         }
         gizmos[id] = gizmo
-        if !runs(gizmo) { live.removeValue(forKey: id)?.close() }
         options[id] = (try? Data(contentsOf: gizmo.optionsFile)).flatMap { try? JSONDecoder().decode([WebGizmo.Option].self, from: $0) }
+        return gizmo
+    }
+
+    /// Starts what a tool runs now: its page, or the picture of a ring tool.
+    private func begin(_ gizmo: WebGizmo, launching: Bool) {
+        let id = gizmo.id
+        if !runs(gizmo) { live.removeValue(forKey: id)?.close() }
         let places = WebGizmo.Place.allCases.filter(gizmo.places.contains).map(\.rawValue).joined(separator: ", ")
         // A launch that keeps the last preview keeps its log too: its errors are still the gizmo's.
         let keepsPreview = launching && !resident(gizmo) && Self.previewIsCurrent(gizmo)
@@ -339,7 +394,7 @@ final class WebGizmos: ObservableObject {
             // redraw pictures that had not changed. A save still previews.
             if keepsPreview {
                 WebGizmoInstance.writeLog(gizmo.log, fresh: false, "Preview not rerun at launch: the last preview is newer than every file")
-                return rebuildDocks()
+                return
             }
             let preview = WebGizmoInstance(gizmo: gizmo, mode: .preview, storage: storage(gizmo))
             preview.selection = Self.testInputs(gizmo)["selection"] as? String ?? WebGizmoAssets.sampleSelection
@@ -349,7 +404,23 @@ final class WebGizmos: ObservableObject {
         } else if !runs(gizmo) {
             WebGizmoInstance.writeLog(gizmo.log, fresh: false, "Off: layout.json's off names it, so it does not run")
         } else {
-            let instance = live[id] ?? WebGizmoInstance(gizmo: gizmo, mode: .live, storage: storage(gizmo))
+            // Ours, untouched, share a process with the others of their edge. One the person or their agent
+            // wrote or changed has its own, so a loop in it stops nothing else; the first change moves it out.
+            // One in the middle of something (an upgrade, a recording) reloads where it is and moves at the next launch.
+            let ours = !alone.contains(id) && WebGizmoLibrary.isAsShipped(gizmo.folder)
+            let group = ours ? "shipped \(DockEdge.allCases.first { shows(gizmo, on: $0) }?.rawValue ?? "background")" : nil
+            var moved = false, radius: CGFloat?, replaced: WebGizmoInstance?
+            if !ours, let shared = live[id], shared.group != nil, !shared.isBusy || (alone.contains(id) && !shared.holdsWork) {
+                radius = shared.webView.windowRadius
+                replaced = shared
+                live.removeValue(forKey: id)?.close()
+                moved = true
+            }
+            defer { if moved { app?.dockControllers.forEach { $0.repage(itemID: Self.dockID(id)) } } }
+            let instance = live[id] ?? WebGizmoInstance(gizmo: gizmo, mode: .live, storage: storage(gizmo), group: group)
+            if let radius { instance.webView.windowRadius = radius }
+            if let replaced { instance.inherit(from: replaced) }
+            instance.keepsPicture = launching && Self.pictureIsRecent(gizmo)
             let wasOnDesktop = instance.gizmo.onDesktop && live[id] != nil
             instance.gizmo = gizmo
             live[id] = instance
@@ -363,7 +434,25 @@ final class WebGizmos: ObservableObject {
                 instance.load()
             }
         }
-        rebuildDocks()
+    }
+
+    /// Residents that went down with a shared process twice: from then on each has its own.
+    private var alone: Set<String> = []
+    private var deaths: [String: [Date]] = [:]
+
+    /// A resident whose web process ended comes back: soon the first time, later each time after, and by
+    /// itself from the second, so one tool that takes its process down stops taking its neighbours.
+    func revive(_ instance: WebGizmoInstance) {
+        let id = instance.gizmo.id
+        let recent = (deaths[id] ?? []).filter { -$0.timeIntervalSinceNow < 600 } + [Date()]
+        deaths[id] = recent
+        if recent.count > 1 { alone.insert(id) }
+        let failed = instance.loads
+        DispatchQueue.main.asyncAfter(deadline: .now() + min(60, pow(4, Double(recent.count - 1)))) { [weak self, weak instance] in
+            guard let self, let instance, self.live[id] === instance, instance.loads == failed, let gizmo = self.gizmos[id] else { return }
+            self.begin(gizmo, launching: false)
+            WebGizmoInstance.writeLog(gizmo.log, fresh: false, "The page's process had ended; this is a new one")
+        }
     }
 
     /// A resident runs, unless the layout took it off and no edge still shows it:
@@ -405,7 +494,7 @@ final class WebGizmos: ObservableObject {
 
     /// Residents the layout put in or took out of off since they last loaded: they start or stop.
     private func residentsToggled() -> [String] {
-        gizmos.values.filter { runs($0) != (live[$0.id] != nil) }.map(\.id)
+        gizmos.values.filter { !waking.contains($0.id) && runs($0) != (live[$0.id] != nil) }.map(\.id)
     }
 
     /// A desktop window moved, or the person changed Keep on Top: remembered in layout.json,
@@ -441,12 +530,25 @@ final class WebGizmos: ObservableObject {
     }
     private var batching = false
 
+    /// A resident's picture shows the person's own things, so it is taken again once a day even when
+    /// its files stand still. Every launch took all twenty again, while the person waited to begin.
+    private static func pictureIsRecent(_ gizmo: WebGizmo) -> Bool {
+        let shot = (try? FileManager.default.attributesOfItem(atPath: gizmo.folder.appending(path: ".gizmate/preview.png").path))?[.modificationDate] as? Date
+        guard let shot, -shot.timeIntervalSinceNow < 86_400 else { return false }
+        return filesAreOlder(gizmo, than: shot)
+    }
+
     static func previewIsCurrent(_ gizmo: WebGizmo) -> Bool {
         let manager = FileManager.default
         let state = gizmo.folder.appending(path: ".gizmate")
         guard manager.fileExists(atPath: state.appending(path: "preview.png").path),
               let shot = (try? manager.attributesOfItem(atPath: state.appending(path: "preview-rendered").path))?[.modificationDate] as? Date
         else { return false }
+        return filesAreOlder(gizmo, than: shot)
+    }
+
+    private static func filesAreOlder(_ gizmo: WebGizmo, than shot: Date) -> Bool {
+        let manager = FileManager.default
         let files = manager.enumerator(at: gizmo.folder, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles])
         while let url = files?.nextObject() as? URL {
             if url.lastPathComponent == "node_modules" { files?.skipDescendants(); continue }

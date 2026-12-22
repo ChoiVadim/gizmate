@@ -39,6 +39,9 @@ struct DockItem {
 /// (DESIGN.md §6, §12). One per built dock; the controller sets it, nothing else.
 final class DockPick: ObservableObject {
     @Published var id: String?
+    /// Counts the reveals: buttons kept between them drop a hover left over from the last one,
+    /// which ended with the window going away and not with the pointer leaving.
+    @Published var reveal = 0
     init(_ id: String?) { self.id = id }
 
     /// The open tool's fill and a hovered one's, in the ink of the glass under them: light on glass

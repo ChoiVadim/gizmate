@@ -33,7 +33,7 @@ struct DockRoundTabs: View {
             // Cut out where the fill is, so the open tool's glyph is drawn once and a hover fill never
             // stacks under it. A mask draws nothing and leaves every button clickable.
             column { item in
-                RoundTab(item: item) { if !drag.swallowsClick { onPick(item.id) } }
+                RoundTab(item: item, reveal: selection.reveal) { if !drag.swallowsClick { onPick(item.id) } }
                     .simultaneousGesture(drag.gesture(item.id, items: items, pitch: pitch, axis: .vertical, onMove: onMove))
             }
                 .mask(alignment: .top) {
@@ -68,6 +68,7 @@ private func icon(_ item: DockItem) -> some View {
 
 private struct RoundTab: View {
     let item: DockItem
+    let reveal: Int
     let onPick: () -> Void
     @State private var hovering = false
 
@@ -82,6 +83,7 @@ private struct RoundTab: View {
         }
         .plainButton()
         .onHover { hovering = $0 }
+        .onChange(of: reveal) { hovering = false }
         .help(item.title)
     }
 }

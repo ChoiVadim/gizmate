@@ -69,6 +69,7 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         models: LLMModel.ollamaModels
     )
     var mainWindowController: MainWindowController?
+    var menuInstalled = false
     var accessibilityTrustTimer: Timer?
     var screenRecordingTrustTimer: Timer?
 
@@ -160,26 +161,18 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         app.run()
     }
 
+    /// The menu matters only while Gizmate is the active app. An Edit menu has AppKit load Writing Tools,
+    /// a tenth of a second on the main thread, so it waits for that, or for the launch to be over.
+    func applicationWillBecomeActive(_ notification: Notification) { installMainMenu() }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        PerfRun.begin()
         // Gizmate is a dark-only design (white ink on dark glass everywhere). Pin
         // the whole app to dark so windows/panels render correctly even when macOS
         // is in light mode — otherwise the system serves a light material and the
         // white text on the floating Ask Gizmate panels becomes invisible. This is
         // the single source of truth; the per-window .darkAqua pins are redundant.
         NSApp.appearance = NSAppearance(named: .darkAqua)
-
-        // A picture dropped on a note's title lands on the card, not as a path
-        // in the title. See `PlainTextView.trimFieldEditorDrops`.
-        PlainTextView.trimFieldEditorDrops()
-
-        // Every dialog AppKit draws for us — NSAlert, the About panel, user
-        // notifications — falls back to the application icon. Under `swift run`
-        // there is no bundle, so that fallback is the generic placeholder, which
-        // AppKit renders as a blue folder. Point it at the shipped artwork once
-        // and all of them are branded, instead of setting `.icon` per alert.
-        if let icon = BrandMark.appIcon {
-            NSApp.applicationIconImage = icon
-        }
 
         // Before anything is written: a copy still in Downloads or the disk image moves first.
         if ApplicationsFolder.offerMove() { return }
@@ -213,7 +206,6 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         // when an unsupported app responds slowly. Cap it.
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.5)
         setupStatusItem()
-        installMainMenu()
         statusItem?.isVisible = !invisibilityModeEnabled
         InvisibilityState.applyToAllOpenWindows()
         requestAccessibilityPermissionIfNeeded()
@@ -252,6 +244,18 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         reconcilePermissionAnalyticsAtLaunch()
         enableLaunchAtLoginByDefaultIfNeeded()
         showMainWindowOnFirstRunIfNeeded()
+        // What only a window of ours needs, once the menu bar, the ring and the edges answer.
+        DispatchQueue.main.async { [self] in
+            // A picture dropped on a note's title lands on the card, not as a path
+            // in the title. See `PlainTextView.trimFieldEditorDrops`.
+            PlainTextView.trimFieldEditorDrops()
+            // Every dialog AppKit draws for us (NSAlert, the About panel, user notifications) falls back to the
+            // application icon. Under `swift run` there is no bundle, so that fallback is the generic placeholder,
+            // which AppKit renders as a blue folder. Point it at the shipped artwork once and all of them are
+            // branded, instead of setting `.icon` per alert. An app bundle has the icon already.
+            if !isRunningFromAppBundle, let icon = BrandMark.appIcon { NSApp.applicationIconImage = icon }
+        }
+        PerfRun.run(self)
     }
 
     /// First launch from the app bundle registers Gizmate as a login item so the

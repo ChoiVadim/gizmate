@@ -8,7 +8,7 @@ final class FloatingTranslateButtonController {
     /// The text the bar was armed with, as selected. Read by the app when a
     /// gesture that carries no selection of its own (the quick menu, a
     /// shortcut, an edge) runs a built-in: `GizmateApp.gestureSelection`.
-    let selectedText: String
+    private(set) var selectedText: String
     private let buttonView: FloatingTranslateButtonView
     private var radialMenu: RadialActionMenuController?
     /// Fired whenever the ring closes for any reason (pick, dismiss, toggle).
@@ -24,12 +24,8 @@ final class FloatingTranslateButtonController {
         let buttonSize = AskGizmateFloatingTargetPresentationPolicy.buttonSize
         let shadowPadding = AskGizmateFloatingTargetPresentationPolicy.shadowPadding
         let totalSize = AskGizmateFloatingTargetPresentationPolicy.totalSize
-        let origin = NSPoint(
-            x: screenPoint.x + 5 - shadowPadding,
-            y: screenPoint.y - buttonSize - 5 - shadowPadding
-        )
         panel = NSPanel(
-            contentRect: NSRect(origin: origin, size: NSSize(width: totalSize, height: totalSize)),
+            contentRect: NSRect(origin: Self.origin(for: screenPoint), size: NSSize(width: totalSize, height: totalSize)),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -56,23 +52,46 @@ final class FloatingTranslateButtonController {
         }
     }
 
+    private static func origin(for screenPoint: NSPoint) -> NSPoint {
+        let padding = AskGizmateFloatingTargetPresentationPolicy.shadowPadding
+        return NSPoint(x: screenPoint.x + 5 - padding,
+                       y: screenPoint.y - AskGizmateFloatingTargetPresentationPolicy.buttonSize - 5 - padding)
+    }
+
     func show() {
         panel.orderFrontRegardless()
         buttonView.enableHoverScaling()
     }
 
+    /// The quick menu's hub from its last use, once it has faded out: moved, not built again.
+    private static var hub: FloatingTranslateButtonController?
+    private var isParked = false
+
+    /// The hub the quick menu opens its ring from, at `screenPoint`.
+    static func quickMenuHub(at screenPoint: NSPoint) -> FloatingTranslateButtonController {
+        guard let hub, hub.isParked else {
+            let made = FloatingTranslateButtonController(screenPoint: screenPoint, selectedText: "")
+            hub = made
+            return made
+        }
+        hub.isParked = false
+        hub.panel.setFrameOrigin(origin(for: screenPoint))
+        hub.panel.alphaValue = 1
+        hub.panel.ignoresMouseEvents = false
+        InvisibilityState.apply(to: hub.panel)
+        return hub
+    }
+
     private static var warmed = false
 
     /// Builds, a moment after launch, what the first ring of a session would
-    /// otherwise build under the press: the glass. A ring that is never shown costs nothing to throw away. Not
-    /// the real slots: reading those asks the front browser for its address,
-    /// which is not a question to put to it at launch.
+    /// otherwise build under the press: the ring itself, which is then the one
+    /// every press moves to the pointer.
     static func warmUp() {
         guard !warmed else { return }
         warmed = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            let slots = [RingItem.symbol("circle", label: "Warm", handler: {})]
-            _ = RadialActionMenuController(centeredOn: .zero, ignoring: nil, slots: slots, onDismiss: {})
+            RadialActionMenuController.warm(slots: WebGizmos.shared.ringSlots(warming: true, press: { _, _ in }, dismiss: {}))
         }
     }
 
@@ -98,7 +117,7 @@ final class FloatingTranslateButtonController {
             dismiss: { [weak self] in self?.menuDidClose() }
         )
         RingDebug.mark("slots built")
-        let menu = RadialActionMenuController(
+        let menu = RadialActionMenuController.ring(
             centeredOn: buttonCenterInScreen(),
             ignoring: panel,
             slots: slots,
@@ -156,7 +175,12 @@ final class FloatingTranslateButtonController {
             context.timingFunction = CAMediaTimingFunction(name: .easeIn)
             panel.animator().alphaValue = 0
         }, completionHandler: {
-            panel.close()
+            MainActor.assumeIsolated {
+                panel.orderOut(nil)
+                self.onMenuClosed = nil
+                self.buttonView.rest()
+                self.isParked = true
+            }
         })
     }
 
@@ -226,6 +250,22 @@ final class FloatingTranslateButtonView: NSView {
         actionButton.imageScaling = .scaleProportionallyUpOrDown
         applyScale(Self.restScale, animated: false)
         updateTrackingAreas()
+    }
+
+    /// Back to how it was built, full size and with its own mark, for the next open.
+    func rest() {
+        hoverScalingEnabled = false
+        isMenuOpen = false
+        isCloseHovered = false
+        if fullFrame.width > 0 {
+            // Through the animator too: the spring that grew it may still be running, and would go on resizing it.
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                animator().frame = fullFrame
+            }
+            frame = fullFrame
+        }
+        applyModeVisuals()
     }
 
     /// Teardown freeze: stops hover from resizing the button while it fades.
