@@ -1,0 +1,207 @@
+<style>
+  /* Two across on the top's 596 pt, one under another on a side's 360. */
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wide { grid-column: 1 / -1; }
+  @media (max-width: 480px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  .spread .secondary { font-weight: 400; }
+  .module select { width: 100%; margin-bottom: 2px; }
+  .apps input { min-width: 100px; }
+  .apps .name { flex: 0 1 30%; min-width: 0; display: flex; align-items: center; gap: 6px; }
+  .apps .name > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Not .on, the kit's white disc: a device of its own shows as the device's glyph at full ink. */
+  .apps .route { color: var(--label-3); }
+  .apps .route.own { color: var(--label); }
+</style>
+
+<div class="grid">
+  <div class="module">
+    <div class="headline spread"><span>Output</span><span class="secondary numeric" id="outPct"></span></div>
+    <select id="out"></select>
+    <div class="row" id="outSlide">
+      <button class="plain" id="outMute"><span data-symbol="speaker.wave.3.fill"></span></button>
+      <input type="range" class="grow" id="outVol" min="0" max="100">
+    </div>
+    <div class="subheadline secondary" id="outNote" hidden>This device sets its own volume.</div>
+  </div>
+
+  <div class="module">
+    <div class="headline spread"><span>Input</span><span class="secondary numeric" id="inPct"></span></div>
+    <select id="in"></select>
+    <div class="row" id="inSlide">
+      <button class="plain" id="inMute"><span data-symbol="mic.fill"></span></button>
+      <input type="range" class="grow" id="inVol" min="0" max="100">
+    </div>
+    <div class="subheadline secondary" id="inNote" hidden>This device sets its own input level.</div>
+  </div>
+
+  <div class="module wide">
+    <div class="headline spread"><span>Apps</span><span class="secondary">0–200%</span></div>
+    <div class="list apps" id="apps"><div class="secondary">Looking for apps that use sound.</div></div>
+  </div>
+</div>
+<div class="error" id="err" hidden></div>
+
+<script>
+// The Mac's output and input: the device, its volume and its mute; and each app that uses sound at its own
+// volume (100% as it is, up to 200%; macOS 14.4+) and on its own output device if you pick one, the rest
+// staying on the Mac's. Changes made anywhere else show up at once (audio.on).
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const pct = (v) => `${Math.round(v * 100)}%`;
+const KIND = { out: 'output', in: 'input' };
+let apps = [], outputs = [];
+// What a device looks like, from how it is connected.
+const deviceSymbol = (d) => ({ airplay: 'airplayaudio', bluetooth: 'headphones', hdmi: 'tv', displayport: 'tv',
+  builtin: 'laptopcomputer', usb: 'cable.connector' })[d?.transport] || 'hifispeaker';
+let dragging = null; // the slider being held: a redraw leaves it where the finger is
+document.addEventListener('pointerdown', (e) => { dragging = e.target.type === 'range' ? e.target : null });
+document.addEventListener('pointerup', () => { dragging = null });
+
+const showError = (e) => { $('err').hidden = !e; $('err').textContent = e ? e.message || String(e) : '' };
+
+// A slider sends only its latest value, one call at a time, so a fast drag never queues up.
+const busy = {}, latest = {};
+async function send(key, call) {
+  latest[key] = call;
+  if (busy[key]) return;
+  busy[key] = true;
+  while (latest[key]) {
+    const run = latest[key];
+    latest[key] = null;
+    try { await run(); showError(null) } catch (e) { showError(e) }
+  }
+  busy[key] = false;
+}
+
+function drawSide(side, list, dev) {
+  const select = $(side);
+  const keys = list.map((d) => d.uid + d.name).join('|');
+  if (select.dataset.keys !== keys) {
+    select.dataset.keys = keys;
+    select.innerHTML = list.map((d) => `<option value="${esc(d.uid)}">${esc(d.name)}</option>`).join('') || '<option>None</option>';
+  }
+  if (dev) select.value = dev.uid;
+  select.disabled = list.length < 2;
+  const vol = side === 'out' ? dev?.volume : dev?.inputVolume;
+  const muted = side === 'out' ? dev?.muted : dev?.inputMuted;
+  const hasVol = typeof vol === 'number', hasMute = typeof muted === 'boolean';
+  $(side + 'Note').hidden = !dev || hasVol || hasMute;
+  $(side + 'Slide').hidden = !dev || (!hasVol && !hasMute);
+  const slider = $(side + 'Vol');
+  slider.disabled = !hasVol;
+  if (dragging !== slider && hasVol) slider.value = Math.round(vol * 100);
+  $(side + 'Pct').textContent = !hasVol ? '' : muted ? 'Muted' : pct(slider.value / 100);
+  const mute = $(side + 'Mute');
+  mute.disabled = !hasMute;
+  mute.dataset.muted = muted ? '1' : '';
+  mute.title = muted ? 'Unmute' : 'Mute';
+  const level = !hasVol || vol > 0.66 ? 'speaker.wave.3.fill' : vol > 0.33 ? 'speaker.wave.2.fill' : vol > 0 ? 'speaker.wave.1.fill' : 'speaker.fill';
+  mute.firstElementChild.dataset.symbol = side === 'out' ? (muted ? 'speaker.slash.fill' : level) : (muted ? 'mic.slash.fill' : 'mic.fill');
+}
+
+async function refreshDevices() {
+  try {
+    const devices = await gizmate.audio.devices();
+    outputs = devices.filter((d) => d.output);
+    drawSide('out', outputs, devices.find((d) => d.defaultOutput));
+    if (apps.length) drawApps();
+    drawSide('in', devices.filter((d) => d.input), devices.find((d) => d.defaultInput));
+  } catch (e) { showError(e) }
+}
+
+for (const side of ['out', 'in']) {
+  const kind = KIND[side];
+  $(side).onchange = async (e) => {
+    try { await gizmate.audio.setDefault(e.target.value, kind); showError(null) } catch (err) { showError(err) }
+  };
+  const slider = $(side + 'Vol');
+  slider.oninput = () => {
+    $(side + 'Pct').textContent = pct(slider.value / 100);
+    send(side, () => gizmate.audio.setVolume(slider.value / 100, { uid: $(side).value, kind }));
+  };
+  $(side + 'Mute').onclick = async () => {
+    try { await gizmate.audio.setMuted(!$(side + 'Mute').dataset.muted, { uid: $(side).value, kind }); showError(null) } catch (e) { showError(e) }
+  };
+}
+
+const appKey = (a) => a.bundleID || String(a.pid);
+
+function drawApps() {
+  const box = $('apps');
+  if (!apps.length) { box.dataset.keys = ''; box.innerHTML = '<div class="secondary">No app is using sound.</div>'; return }
+  const keys = apps.map(appKey).join('|');
+  if (box.dataset.keys !== keys) {
+    box.dataset.keys = keys;
+    box.innerHTML = apps.map((a) => `<div class="row">
+        ${a.path ? `<img src="${gizmate.thumbnail(a.path, 56)}" alt="">` : '<span class="secondary" data-symbol="app"></span>'}
+        <div class="name"><span>${esc(a.name)}<span class="via secondary"></span></span><span class="playing secondary" data-symbol="speaker.wave.2.fill" title="Playing"></span></div>
+        <input type="range" class="grow" min="0" max="200"><span class="value"></span>
+        <button class="plain route"><span data-symbol="hifispeaker"></span></button>
+        <button class="plain reset" title="Back to 100%"><span data-symbol="arrow.counterclockwise"></span></button></div>`).join('');
+    box.querySelectorAll(':scope > .row').forEach((row, i) => {
+      const key = appKey(apps[i]), target = apps[i].bundleID || apps[i].pid;
+      const slider = row.querySelector('input'), reset = row.querySelector('.reset');
+      const set = (v) => {
+        slider.value = v * 100;
+        row.querySelector('.value').textContent = pct(v);
+        reset.style.visibility = v === 1 ? 'hidden' : 'visible';
+        send(key, () => gizmate.audio.setAppVolume(target, v));
+      };
+      slider.oninput = () => set(slider.value / 100);
+      slider.ondblclick = reset.onclick = () => set(1);
+      // Where this app plays: the Mac's output, or a device of its own.
+      row.querySelector('.route').onclick = async () => {
+        const now = apps[i].output, mac = outputs.find((d) => d.defaultOutput);
+        const pick = await gizmate.menu([
+          { section: 'Play On' },
+          { title: mac ? `Default Output (${mac.name})` : 'Default Output', id: 'mac', checked: !now, symbol: 'macbook' },
+          { separator: true },
+          ...outputs.map((d) => ({ title: d.name, id: d.uid, checked: now === d.uid, symbol: deviceSymbol(d) })),
+        ]);
+        if (!pick) return;
+        try { await gizmate.audio.setAppOutput(target, pick === 'mac' ? null : pick); showError(null) } catch (e) { showError(e) }
+        refreshApps();
+      };
+    });
+  }
+  apps.forEach((a, i) => {
+    const row = box.children[i], slider = row.querySelector('input');
+    if (dragging !== slider) slider.value = Math.round(a.volume * 100);
+    row.querySelector('.value').textContent = pct(slider.value / 100);
+    row.querySelector('.reset').style.visibility = Math.abs(a.volume - 1) < 0.005 ? 'hidden' : 'visible';
+    row.querySelector('.playing').hidden = !a.playing;
+    // A device of its own shows by name; one unplugged plays on the Mac's output until it is back.
+    const own = a.output && outputs.find((d) => d.uid === a.output), route = row.querySelector('.route');
+    row.querySelector('.via').textContent = own ? ` · ${own.name}` : '';
+    route.classList.toggle('own', !!own);
+    route.firstElementChild.dataset.symbol = own ? deviceSymbol(own) : 'hifispeaker';
+    route.title = own ? `Plays on ${own.name}` : a.output ? 'Its device is not connected: plays on the Mac\'s output' : 'Plays on the Mac\'s output';
+  });
+}
+
+async function refreshApps() {
+  try {
+    apps = await gizmate.audio.apps();
+    drawApps();
+  } catch (e) {
+    $('apps').dataset.keys = '';
+    $('apps').innerHTML = `<div class="secondary">${esc(e.message || e)}</div>`;
+  }
+}
+
+// Devices follow audio.on; apps have no event, so they are read every 3 s while the panel is open.
+gizmate.audio.on(refreshDevices);
+let timer = null;
+function watchApps() {
+  clearInterval(timer);
+  if (document.hidden) return;
+  refreshApps();
+  timer = setInterval(() => dragging || refreshApps(), 3000);
+}
+document.addEventListener('visibilitychange', watchApps);
+gizmate.on('show', () => { document.activeElement?.blur(); watchApps() });
+refreshDevices();
+refreshApps();
+// On the top the panel is as tall as what is shown; a side panel keeps the dock's size.
+gizmate.ui.fit();
+</script>

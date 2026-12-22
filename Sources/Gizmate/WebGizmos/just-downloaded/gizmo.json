@@ -1,0 +1,1 @@
+{ "name": "Just Downloaded", "description": "A file that finishes downloading shows in the corner: drag it where you need it, open it, or move it to a folder.", "icon": "arrow.down.circle", "place": "background", "size": [360, 80] }

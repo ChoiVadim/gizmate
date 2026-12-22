@@ -1,0 +1,705 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Free, open-source file tools for Mac · Gizmate</title>
+    <meta
+      name="description"
+      content="Nine free file tools for your Mac in one open-source app: a shelf on the screen edge, your folders on the top edge, screenshots and clipboard on the right, an uninstaller that takes the leftovers too, batch image resize and a cleaner. MIT licensed."
+    />
+    <meta
+      property="og:title"
+      content="Free file tools for your Mac · Gizmate"
+    />
+    <meta
+      property="og:description"
+      content="A shelf on the screen edge, your folders one move away, apps uninstalled with their leftovers. Nine tools, one open-source app."
+    />
+    <meta property="og:image" content="../assets/logo.png" />
+    <link rel="icon" href="../assets/logo.png" />
+    <link rel="canonical" href="https://gizmate.app/files/" />
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/bold/style.css"
+    />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <style>
+      .topbar {
+        display: flex;
+        align-items: center;
+        gap: 28px;
+        padding: 18px clamp(20px, 4vw, 40px);
+        font-size: 0.9375rem;
+      }
+      .topbar .word {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 700;
+        font-size: 1.125rem;
+        text-decoration: none;
+      }
+      .topbar .word img {
+        width: 28px;
+        height: 28px;
+      }
+      .topbar nav {
+        display: flex;
+        gap: 24px;
+      }
+      .topbar nav a {
+        text-decoration: none;
+        color: var(--muted);
+      }
+      .topbar nav a[aria-current] {
+        color: var(--ink);
+      }
+      .topbar nav a:hover {
+        color: var(--ink);
+      }
+      .topbar .right {
+        margin-left: auto;
+        display: flex;
+        gap: 10px;
+      }
+      .topbar .btn {
+        min-height: 40px;
+        padding: 0 18px;
+        font-size: 0.9375rem;
+      }
+
+      .fhero {
+        padding: 120px clamp(20px, 6vw, 96px) 140px;
+        display: grid;
+        grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+        gap: 48px;
+        align-items: end;
+      }
+      .fhero h1 {
+        font-size: var(--step-display);
+        max-width: 10ch;
+      }
+      .fhero .lede {
+        margin-top: 32px;
+        max-width: 40ch;
+        font-size: var(--step-lead);
+        line-height: 1.3;
+        letter-spacing: -0.01em;
+      }
+      .fhero .actions {
+        justify-content: flex-start;
+      }
+      .fhero .meta {
+        margin-top: 14px;
+      }
+      .fhero ul {
+        list-style: none;
+        columns: 2;
+        column-gap: 32px;
+        font-size: var(--step-lead);
+        line-height: 1.5;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      .fhero ul a {
+        text-decoration: none;
+        transition: color 0.15s;
+      }
+      .fhero ul a:hover {
+        color: #69b4ff;
+      }
+      .fhero ul span {
+        color: var(--muted);
+        font-weight: 400;
+        font-size: var(--step-small);
+        margin-left: 6px;
+      }
+
+      .tool {
+        min-height: 76vh;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        padding: 48px clamp(24px, 5vw, 72px);
+        max-width: 44ch;
+        box-sizing: content-box;
+      }
+      .tool h2 {
+        font-size: var(--step-head);
+      }
+      .tool .where {
+        margin-top: 12px;
+        font-weight: 600;
+        color: var(--muted);
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .tool p {
+        margin-top: 20px;
+      }
+      .tool .code {
+        margin-top: 20px;
+        font-size: var(--step-small);
+      }
+      .tool .shot {
+        display: none;
+      }
+
+      .stage-wrap .shotpane {
+        position: absolute;
+        inset: 30px 0 0;
+        opacity: 0;
+        transition: opacity 0.6s var(--ease);
+      }
+      .stage-wrap .shotpane.on {
+        opacity: 1;
+      }
+      .shotpane img {
+        position: absolute;
+        border-radius: 12px;
+        box-shadow: /* taste-skill-ignore: product window UI */
+          0 0 0 0.5px rgba(255, 255, 255, 0.14),
+          0 22px 60px rgba(0, 0, 0, 0.5); /* taste-skill-ignore: product window UI */
+        max-width: none;
+      }
+      .shotpane[data-at="left"] img {
+        left: 10px;
+        top: 50%;
+        transform: translateY(-50%) scale(var(--k, 1));
+        transform-origin: left center;
+      }
+      .shotpane[data-at="right"] img {
+        right: 10px;
+        top: 50%;
+        transform: translateY(-50%) scale(var(--k, 1));
+        transform-origin: right center;
+      }
+      .shotpane[data-at="top"] img {
+        left: 50%;
+        top: 6px;
+        transform: translateX(-50%) scale(var(--k, 1));
+        transform-origin: center top;
+      }
+      .shotpane[data-at="center"] img {
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%) scale(var(--k, 1));
+      }
+      .shotpane .tab {
+        position: absolute;
+        width: 6px;
+        height: 46px;
+        background: rgba(255, 255, 255, 0.75);
+      }
+      .shotpane[data-at="left"] .tab {
+        left: 0;
+        top: 50%;
+        border-radius: 0 6px 6px 0;
+      }
+      .shotpane[data-at="right"] .tab {
+        right: 0;
+        top: 50%;
+        border-radius: 6px 0 0 6px;
+      }
+      .shotpane[data-at="top"] .tab {
+        top: 0;
+        left: 50%;
+        width: 46px;
+        height: 6px;
+        border-radius: 0 0 6px 6px;
+      }
+
+      .open {
+        padding: 200px clamp(20px, 6vw, 96px) 180px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+        gap: clamp(40px, 6vw, 120px);
+        align-items: start;
+      }
+      .open h2 {
+        font-size: var(--step-display);
+        max-width: 9ch;
+      }
+      .open .lede {
+        margin-top: 28px;
+        max-width: 40ch;
+      }
+      .open .actions {
+        justify-content: flex-start;
+      }
+      .open table {
+        width: 100%;
+        border-collapse: collapse;
+        font-variant-numeric: tabular-nums;
+      }
+      .open th {
+        text-align: left;
+        font-size: var(--step-small);
+        color: var(--muted);
+        font-weight: 600;
+        padding: 0 0 12px;
+      }
+      .open td {
+        padding: 14px 0;
+        border-top: 1px solid var(--panel-2);
+      }
+      .open td:nth-child(2),
+      .open th:nth-child(2) {
+        color: var(--muted);
+      }
+      .open td:last-child,
+      .open th:last-child {
+        text-align: right;
+      }
+      .open td a {
+        text-decoration: none;
+        font-weight: 600;
+      }
+      .open td a:hover {
+        color: #69b4ff;
+      }
+      .open tfoot td {
+        color: var(--muted);
+        font-size: var(--step-small);
+        border-top: 0;
+      }
+
+      .cta .examples {
+        margin-top: 28px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        align-items: flex-start;
+      }
+      .cta .examples button {
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+        border: 0;
+        border-radius: 999px;
+        padding: 9px 16px;
+        font: 500 0.9375rem/1.3 inherit;
+        font-family: inherit;
+        cursor: pointer;
+        text-align: left;
+        transition: background-color 0.15s;
+      }
+      .cta .examples button:hover {
+        background: rgba(255, 255, 255, 0.24);
+      }
+
+      @media (max-width: 960px) {
+        .split .stage-wrap {
+          display: none;
+        }
+        .topbar nav {
+          display: none;
+        }
+        .fhero {
+          grid-template-columns: 1fr;
+          padding-top: 64px;
+          padding-bottom: 80px;
+        }
+        .fhero ul {
+          columns: 1;
+        }
+        .tool {
+          min-height: 0;
+          max-width: none;
+          padding: 56px 20px 8px;
+        }
+        .tool .shot {
+          display: block;
+          margin-top: 28px;
+          background: #0b0d12 url(../assets/wall-505.jpg) center / cover;
+          padding: 24px 16px;
+          overflow: hidden;
+        }
+        .tool .shot img {
+          margin: 0 auto;
+          border-radius: 12px;
+          max-width: 100%;
+        }
+        .open {
+          grid-template-columns: 1fr;
+          padding-top: 120px;
+          padding-bottom: 100px;
+        }
+      }
+      @media (max-width: 600px) {
+        .topbar .right .quiet {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body class="no-js">
+    <header class="topbar">
+      <a class="word" href="../"
+        ><img
+          src="../assets/logo.png"
+          width="28"
+          height="28"
+          alt=""
+        />Gizmate</a
+      >
+      <nav aria-label="Collections">
+        <a href="../">Overview</a
+        ><a href="./" aria-current="page">File tools</a>
+      </nav>
+      <div class="right">
+        <a class="btn quiet" href="https://github.com/ChoiVadim/gizmate"
+          ><i class="ph-bold ph-star" aria-hidden="true"></i>Star<span
+            class="count"
+            data-stars
+          ></span
+        ></a>
+        <a
+          class="btn"
+          data-dl
+          href="https://github.com/ChoiVadim/gizmate/releases/download/gizmate-v0.4.2/Gizmate-0.4.2.dmg"
+          >Download</a
+        >
+      </div>
+    </header>
+
+    <section class="fhero" aria-labelledby="h">
+      <div>
+        <h1 id="h" data-rise>Free file tools for your Mac</h1>
+        <p class="lede" data-rise style="--i: 1">
+          Drop files on a shelf at the screen edge, keep your folders one move
+          away, uninstall apps with what they left behind. Nine tools in one
+          open-source app, and your own agent can make the tenth.
+        </p>
+        <div class="actions" data-rise style="--i: 2">
+          <a
+            class="btn"
+            data-dl
+            href="https://github.com/ChoiVadim/gizmate/releases/download/gizmate-v0.4.2/Gizmate-0.4.2.dmg"
+            ><i class="ph-bold ph-download-simple" aria-hidden="true"></i
+            >Download for Mac</a
+          >
+          <a class="btn quiet" href="https://github.com/ChoiVadim/gizmate"
+            ><i class="ph-bold ph-star" aria-hidden="true"></i>Star on
+            GitHub<span class="count" data-stars></span
+          ></a>
+        </div>
+        <p class="small meta" data-rise style="--i: 3">
+          Free and open source, MIT. Beta <span data-ver>0.4.0</span>, macOS 14
+          or later, Apple Silicon and Intel.
+        </p>
+      </div>
+      <ul data-rise style="--i: 2" aria-label="The nine tools">
+        <li><a href="#shelf">Shelf</a><span>left edge</span></li>
+        <li><a href="#folder-hub">Folder hub</a><span>top edge</span></li>
+        <li><a href="#screenshots">Screenshots</a><span>right edge</span></li>
+        <li><a href="#clipboard">Clipboard</a><span>right edge</span></li>
+        <li><a href="#drive-drop">Cloud</a><span>left edge</span></li>
+        <li><a href="#uninstaller">Uninstaller</a><span>ring</span></li>
+        <li>
+          <a href="#dmg-installer">DMG Installer</a><span>background</span>
+        </li>
+        <li><a href="#image-batch">Image Batch</a><span>ring</span></li>
+        <li><a href="#cleaner">Cleaner</a><span>ring</span></li>
+      </ul>
+    </section>
+
+    <div class="split">
+      <div class="reading" data-tools></div>
+      <div class="stage-wrap" aria-hidden="true">
+        <div class="stage" data-ui>
+          <div class="walls">
+            <img
+              class="on"
+              src="../assets/wall-505.jpg"
+              width="1400"
+              height="1700"
+              alt=""
+            />
+          </div>
+          <div class="menubar">
+            <b>Finder</b><span>File</span><span>Edit</span><span>View</span
+            ><span>Go</span><span>Window</span>
+            <span class="right"
+              ><img src="../assets/logo.png" width="16" height="16" alt="" /><i
+                class="ph-bold ph-wifi-high"
+              ></i
+              ><span data-clock>Thu 17 Dec 14:52</span></span
+            >
+          </div>
+          <div data-panes></div>
+        </div>
+      </div>
+    </div>
+
+    <section class="open" id="code" aria-labelledby="open-h">
+      <div>
+        <h2 id="open-h" data-rise>Every tool is a folder you can open</h2>
+        <p class="lede" data-rise style="--i: 1">
+          Each one is a <code>gizmo.json</code> and a page of HTML in
+          <code>~/Gizmos</code>, small enough to read over coffee. Change one
+          yourself, or tell your agent what to change. Gizmate is MIT licensed
+          and built in the open, and a star is how other people find it.
+        </p>
+        <div class="actions" data-rise style="--i: 2">
+          <a class="btn" href="https://github.com/ChoiVadim/gizmate"
+            ><i class="ph-bold ph-star" aria-hidden="true"></i>Star on
+            GitHub<span class="count" data-stars></span
+          ></a>
+          <a
+            class="btn quiet"
+            href="https://github.com/ChoiVadim/gizmate/tree/main/Sources/Gizmate/WebGizmos"
+            >Browse the tools</a
+          >
+        </div>
+      </div>
+      <table data-rise style="--i: 1">
+        <thead>
+          <tr>
+            <th scope="col">Tool</th>
+            <th scope="col">Files</th>
+            <th scope="col">Lines</th>
+          </tr>
+        </thead>
+        <tbody data-table></tbody>
+        <tfoot>
+          <tr>
+            <td colspan="3">
+              Counted in the repository today, comments included.
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+    </section>
+
+    <section class="cta" id="home" aria-labelledby="cta-h">
+      <div class="left">
+        <h2 id="cta-h">Make the tenth one.</h2>
+        <p>
+          Pick a request or write your own. The button downloads Gizmate and
+          copies it; paste it into Home and your Claude Code or Codex builds the
+          tool.
+        </p>
+        <div class="examples" data-examples>
+          <button type="button">
+            Rename the files I drop by the date they were made.
+          </button>
+          <button type="button">Turn the HEIC photos I drop into JPGs.</button>
+          <button type="button">
+            Zip whatever I drop on the right edge and copy the zip.
+          </button>
+        </div>
+      </div>
+      <form class="home" data-ui onsubmit="return false;">
+        <div class="bar">
+          <span class="dots"><i></i><i></i><i></i></span>Home
+        </div>
+        <div class="seg" role="group" aria-label="Your agent">
+          <button type="button" aria-pressed="true">Claude Code</button
+          ><button type="button" aria-pressed="false">Codex</button>
+        </div>
+        <label for="ask">What should it make?</label>
+        <textarea id="ask">
+Rename the files I drop by the date they were made.</textarea
+        >
+        <a
+          class="btn"
+          data-dl
+          data-copy
+          href="https://github.com/ChoiVadim/gizmate/releases/download/gizmate-v0.4.2/Gizmate-0.4.2.dmg"
+          >Download Gizmate</a
+        >
+        <p class="after" data-after aria-live="polite"></p>
+      </form>
+    </section>
+
+    <footer>
+      <span class="s"
+        >File tools from Gizmate, a home for your agent's tools. Made in
+        Seoul.</span
+      >
+      <span class="c"
+        ><a href="../">Overview</a
+        ><a href="https://github.com/ChoiVadim/gizmate">GitHub</a
+        ><a href="https://github.com/ChoiVadim/gizmate/blob/main/LICENSE"
+          >MIT License</a
+        ></span
+      >
+      <span class="r">2026</span>
+      <span class="credit"
+        >Wallpaper:
+        <a href="https://unsplash.com/photos/_VTgctRg0tA">lee Scott</a> on
+        Unsplash. Icons: Phosphor. Tool pictures are Gizmate's own pages, shown
+        with sample files.</span
+      >
+    </footer>
+
+    <script src="../assets/site.js"></script>
+    <script>
+      // The nine, in the order the page tells them. Text from each gizmo's own code and gizmo.json.
+      const SRC =
+        "https://github.com/ChoiVadim/gizmate/tree/main/Sources/Gizmate/WebGizmos/";
+      const FILES = [
+        [
+          "shelf",
+          "Shelf",
+          "left",
+          "Left edge",
+          "arrow-line-left",
+          ["gizmo.json, index.html", 123],
+          "Drop files or text on the left edge and drag them out later, into Finder or any app. Files stay where they are; the shelf only remembers where they are. ⌘V shelves whatever you copied.",
+        ],
+        [
+          "folder-hub",
+          "Folder hub",
+          "top",
+          "Top edge",
+          "arrow-line-up",
+          ["gizmo.json, index.html", 117],
+          "The folders you keep, Downloads to start, newest files first. Drag a file out to any app, drop files in to move them there (⌥ copies), and right-click for Finder's own actions.",
+        ],
+        [
+          "screenshots",
+          "Screenshots",
+          "right",
+          "Right edge",
+          "arrow-line-right",
+          ["gizmo.json, index.html, editor.html", 810],
+          "Every screenshot macOS takes, on the right edge, newest first. Press one to mark it up with arrows, boxes, text, step numbers, pixelation or a crop, then drag it into the message you were writing.",
+        ],
+        [
+          "clipboard",
+          "Clipboard",
+          "right",
+          "Right edge",
+          "arrow-line-right",
+          ["gizmo.json, index.html", 139],
+          "Everything you copy: text, pictures and files. Press a row to paste it where you are typing, drag it out, or pin it to the top. What a password manager marks as secret never lands here.",
+        ],
+        [
+          "drive-drop",
+          "Cloud",
+          "left",
+          "Left edge",
+          "arrow-line-left",
+          ["gizmo.json, index.html", 494],
+          "Your Google Drive on the edge, through your own Composio connection: recent files, your folders, and filters for images, videos and documents. Drag files out to any app, drop files in to upload them.",
+        ],
+        [
+          "uninstaller",
+          "Uninstaller",
+          "center",
+          "Ring",
+          "circle-dashed",
+          ["gizmo.json, index.html", 147],
+          "Removes an app and what it left in your Library. Files named by the app's own ID are ticked; ones that only share its name wait for you. Everything goes to the Trash, so Put Back undoes it.",
+        ],
+        [
+          "dmg-installer",
+          "DMG Installer",
+          "center",
+          "Background",
+          "app-window",
+          ["gizmo.json, index.html", 155],
+          "Open a disk image with an app inside and a small window offers to put it in Applications. Nothing happens until you press. Replacing an older copy quits it and moves it to the Trash first.",
+        ],
+        [
+          "image-batch",
+          "Image Batch",
+          "center",
+          "Ring",
+          "circle-dashed",
+          ["gizmo.json, index.html", 57],
+          "Resize a batch of images at once: each one's longest edge to the size you give, into a new folder beside them, never over the originals. It starts with what is selected in Finder.",
+        ],
+        [
+          "cleaner",
+          "Cleaner",
+          "center",
+          "Ring",
+          "circle-dashed",
+          ["gizmo.json, index.html", 315],
+          "What fills your disk, as a map of rings. Click into a folder, drag what you don't need to the bottom, and move it to the Trash in one press.",
+        ],
+      ];
+      const shot = (id, name) => `../assets/gizmos/files/${id}.png`;
+
+      $("[data-tools]").innerHTML = FILES.map(
+        ([id, name, at, where, icon, [files, lines], text]) => `
+  <article class="tool" id="${id}" data-state="${id}">
+    <h2 data-rise>${name}</h2>
+    <p class="where" data-rise style="--i:1"><i class="ph-bold ph-${icon}" aria-hidden="true"></i>${where}</p>
+    <p data-rise style="--i:2">${text}</p>
+    <p class="code" data-rise style="--i:3"><a class="link" href="${SRC}${id}">Read its code</a>, ${lines} lines.</p>
+    <div class="shot"><img src="${shot(id)}" alt="${name} in Gizmate, with sample files" loading="lazy"></div>
+  </article>`,
+      ).join("");
+      $("[data-panes]").innerHTML = FILES.map(
+        ([id, name, at]) =>
+          `<div class="shotpane${id === "shelf" ? " on" : ""}" data-pane="${id}" data-at="${at}"><span class="tab"></span><img src="${shot(id)}" alt="" data-fit></div>`,
+      ).join("");
+      $("[data-table]").innerHTML = FILES.map(
+        ([id, name, , , , [files, lines]]) =>
+          `<tr><td><a href="${SRC}${id}">${name}</a></td><td>${files}</td><td>${lines}</td></tr>`,
+      ).join("");
+      $$(".tool [data-rise], [data-table] tr").forEach(
+        (el) => el.dataset.rise !== undefined && rise.observe(el),
+      );
+
+      // The stage shows the tool being read, at its own place on the screen.
+      function show(id) {
+        $$("[data-pane]").forEach((p) =>
+          p.classList.toggle("on", p.dataset.pane === id),
+        );
+      }
+      const watch = new IntersectionObserver(
+        (es) =>
+          es.forEach((e) => e.isIntersecting && show(e.target.dataset.state)),
+        { rootMargin: "-45% 0px -45% 0px" },
+      );
+      $$(".tool").forEach((t) => watch.observe(t));
+
+      // Screenshots are 2x: show them at their real size, smaller only when the stage is small.
+      function fit() {
+        const w = $(".stage-wrap");
+        $$("[data-fit]").forEach((img) => {
+          if (!img.naturalWidth) return;
+          const cw = img.naturalWidth / 2,
+            ch = img.naturalHeight / 2;
+          img.style.width = cw + "px";
+          img.style.setProperty(
+            "--k",
+            Math.min(
+              1,
+              (w.clientWidth - 40) / cw,
+              (w.clientHeight - 80) / ch,
+            ).toFixed(3),
+          );
+        });
+      }
+      $$("[data-fit]").forEach((img) => img.addEventListener("load", fit));
+      addEventListener("resize", fit);
+      fit();
+      $$(".tool .shot img").forEach((img) =>
+        img.addEventListener(
+          "load",
+          () =>
+            (img.style.width =
+              Math.min(
+                img.naturalWidth / 2,
+                img.parentElement.clientWidth - 32,
+              ) + "px"),
+        ),
+      );
+
+      // The example requests fill Home.
+      $$("[data-examples] button").forEach((b) =>
+        b.addEventListener("click", () => {
+          $("#ask").value = b.textContent;
+          $("#ask").focus();
+        }),
+      );
+    </script>
+  </body>
+</html>

@@ -1,0 +1,485 @@
+import AppKit
+import Darwin
+import Foundation
+import Sparkle
+
+extension GizmateApp {
+    func shortcut(for action: GlobalShortcutAction) -> GlobalShortcut {
+        GlobalShortcutStore.shortcut(for: action)
+    }
+
+    func setupGlobalHotKeys() {
+        // Here because this is where the ring gets its key: the first press should not pay for a cold start.
+        FloatingTranslateButtonController.warmUp()
+        RingDebug.install { [weak self] point in self?.toggleQuickMenuRing(at: point) }
+        GlobalShortcutStore.migrateRetiredSelectionShortcut()
+        globalHotKeys.forEach { $0.unregister() }
+        globalHotKeys.removeAll()
+        modifierDetectors.forEach { $0.stop() }
+        modifierDetectors.removeAll()
+        mouseButtonMonitors.forEach { $0.stop() }
+        mouseButtonMonitors.removeAll()
+        trackpadTapMonitors.forEach { $0.stop() }
+        trackpadTapMonitors.removeAll()
+
+        let bindings: [(GlobalShortcutAction, @MainActor () -> Void)] = [
+            (.screenshotArea, { [weak self] in self?.performBuiltIn(.screenshotArea) }),
+            (.translateSelection, { [weak self] in self?.performBuiltIn(.translateSelection) }),
+            (.toggleInvisibility, { [weak self] in self?.toggleInvisibilityMode() }),
+            (.askGizmate, { [weak self] in self?.performBuiltIn(.askGizmate) }),
+            (.toggleWritingLanguage, { [weak self] in self?.toggleWritingLanguageAction() }),
+            (.liveTranslation, { [weak self] in self?.performBuiltIn(.liveTranslation) }),
+            (.quickMenu, { [weak self] in self?.toggleQuickMenuRing() }),
+            // Each built-in owns a key of its own. These two replaced the single
+            // mode-following `translateOrReply`, which could not honestly be
+            // presented as belonging to either of them.
+            (.explainSelection, { [weak self] in
+                self?.performBuiltIn(.explainSelection)
+            }),
+            (.replyToSelection, { [weak self] in
+                self?.performBuiltIn(.replyToSelection)
+            }),
+            (.genZSelection, { [weak self] in self?.performBuiltIn(.genZSelection) }),
+            (.dictate, { [weak self] in self?.performBuiltIn(.dictate) }),
+            // The empty string routes through the read-the-selection-now branch
+            // in `saveSelectionToNote`, the same way the quick menu does.
+            (.saveNote, { [weak self] in self?.performBuiltIn(.saveNote) })
+        ]
+
+        for (action, handler) in bindings {
+            installShortcut(shortcut(for: action), hotKeyID: action.id, handler: handler)
+        }
+
+        // Always-on ⌃⌥A alias for Ask Gizmate, in addition to its configurable
+        // (default double-tap ⌃) shortcut above. Fixed id avoids colliding with
+        // the action ids 1...7.
+        let askGizmateAlias = GlobalHotKey(
+            definition: GlobalHotKeyDefinition(id: 100, shortcut: GlobalShortcutAction.askGizmateAlias),
+            onPressed: { [weak self] in self?.performBuiltIn(.askGizmate) }
+        )
+        globalHotKeys.append(askGizmateAlias)
+        askGizmateAlias.register()
+
+        // ⌃⌥O for the ring, unless a key the person set before it existed holds it.
+        let ringTaken = GlobalShortcutAction.allCases.contains { shortcut(for: $0) == GlobalShortcutAction.ringAlias }
+            || GizmoShortcutStore.assignments(ids: Array(WebGizmos.shared.gizmos.keys)).values.contains(GlobalShortcutAction.ringAlias)
+        if !ringTaken {
+            installShortcut(GlobalShortcutAction.ringAlias, hotKeyID: 101, handler: { [weak self] in self?.toggleQuickMenuRing() })
+        }
+
+        // Gizmos the person gave a key, through the same installer and into the
+        // same lists, so the teardown above covers them. The id resolves at press
+        // time: a gizmo saved since registration runs as it now is.
+        let ids = WebGizmos.shared.gizmos.keys.sorted()
+        let bound = GizmoShortcutStore.assignments(ids: ids)
+        for (index, id) in ids.enumerated() {
+            guard let shortcut = bound[id] else { continue }
+            installShortcut(shortcut, hotKeyID: GlobalHotKeyDefinition.toolHotKeyIDBase + UInt32(index), handler: {
+                guard let gizmo = WebGizmos.shared.gizmos[id] else { return }
+                WebGizmos.shared.press(gizmo)
+            })
+        }
+    }
+
+    /// One registration per `GlobalShortcut.Kind`, shared by the built-in table
+    /// and the per-gizmo loop so the two cannot drift.
+    @MainActor
+    private func installShortcut(
+        _ shortcut: GlobalShortcut,
+        hotKeyID: UInt32,
+        handler: @escaping @MainActor () -> Void
+    ) {
+        switch shortcut.kind {
+        case .combo:
+            let hotKey = GlobalHotKey(
+                definition: GlobalHotKeyDefinition(id: hotKeyID, shortcut: shortcut),
+                onPressed: handler
+            )
+            globalHotKeys.append(hotKey)
+            hotKey.register()
+        case .doubleTap:
+            let detector = DoubleModifierPressDetector(
+                modifier: shortcut.modifiers,
+                onDetected: handler
+            )
+            modifierDetectors.append(detector)
+            detector.start()
+        case .mouseButton:
+            let monitor = MouseButtonShortcutMonitor(
+                buttonNumber: Int(shortcut.keyCode),
+                onPressed: handler
+            )
+            mouseButtonMonitors.append(monitor)
+            monitor.start()
+        case .trackpadTap:
+            let fingers = Int(shortcut.keyCode)
+            let monitor = TrackpadTapShortcutMonitor { count in
+                if count == fingers { handler() }
+            }
+            trackpadTapMonitors.append(monitor)
+            monitor.start()
+        }
+    }
+
+    /// The quick-menu shortcut (default Mouse 3): opens the same action ring
+    /// the floating button shows, but centered on the cursor and with no
+    /// selection required. Items that do need text (Explain / Rewrite) reuse
+    /// the selection-grabbing shortcut handlers, which fetch whatever is
+    /// selected at click time via AX/⌘C and show a hint if nothing is.
+    func setupStatusItem() {
+        let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.length = 24
+        if let button = statusItem.button {
+            button.title = ""
+            button.image = makeStatusBarIcon()
+            button.imagePosition = .imageOnly
+            button.imageScaling = .scaleNone
+            button.toolTip = "Gizmate"
+            button.target = self
+            button.action = #selector(statusItemClicked)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+
+        self.statusItem = statusItem
+    }
+
+    @MainActor
+    @objc private func statusItemClicked() {
+        let event = NSApp.currentEvent
+        let isContextClick = event?.type == .rightMouseUp
+            || (event?.modifierFlags.contains(.control) ?? false)
+        if isContextClick, let button = statusItem?.button {
+            let menu = makeStatusBarMenu()
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 5), in: button)
+        } else {
+            openMainWindow()
+        }
+    }
+
+    @MainActor @objc private func openRingFromMenu() {
+        // In the middle of the screen: at the menu bar half of the ring would be off it.
+        let screen = (NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main)?.visibleFrame ?? .zero
+        toggleQuickMenuRing(at: NSPoint(x: screen.midX, y: screen.midY))
+    }
+
+    @MainActor @objc private func openMainWindowFromMenu() { openMainWindow() }
+
+    @MainActor
+    private func makeStatusBarMenu() -> NSMenu {
+        let menu = NSMenu()
+
+        let ring = NSMenuItem(title: "Open the Ring", action: #selector(openRingFromMenu), keyEquivalent: "o")
+        ring.keyEquivalentModifierMask = [.control, .option]
+        ring.target = self
+        menu.addItem(ring)
+        let window = NSMenuItem(title: "Open Gizmate", action: #selector(openMainWindowFromMenu), keyEquivalent: "")
+        window.target = self
+        menu.addItem(window)
+        menu.addItem(.separator())
+        if isRunningFromAppBundle {
+            let updates: NSMenuItem
+            if let version = availableUpdate?.displayVersionString {
+                updates = NSMenuItem(title: "Install update \(version)...", action: #selector(checkForUpdates), keyEquivalent: "")
+                updates.image = NSImage(systemSymbolName: "arrow.down.circle.fill", accessibilityDescription: "Update available")
+            } else {
+                updates = NSMenuItem(title: "Check for updates...", action: #selector(checkForUpdates), keyEquivalent: "")
+            }
+            updates.target = self
+            menu.addItem(updates)
+        }
+        let contact = NSMenuItem(title: "Contact me...", action: #selector(contactSupport), keyEquivalent: "")
+        contact.target = self
+        menu.addItem(contact)
+        menu.addItem(.separator())
+        let quit = NSMenuItem(title: "Quit Gizmate", action: #selector(quit), keyEquivalent: "q")
+        quit.target = self
+        menu.addItem(quit)
+        return menu
+    }
+
+    /// The brand mark, plain. It used to carry a badge for
+    /// the current default mode; the mode now reads from the menu itself, which
+    /// keeps the status item a single template glyph that tints correctly on a
+    /// light and a dark menu bar.
+    private func makeStatusBarIcon() -> NSImage {
+        // ponytail: 15pt matches the cap height of stock menu bar glyphs (Wi-Fi,
+        // battery, input source) in the 22pt bar. 18 read as oversized.
+        BrandMark.templateImage(height: 15) ?? NSApp.applicationIconImage
+    }
+
+    func refreshStatusBarIcon() {
+        statusItem?.button?.image = makeStatusBarIcon()
+    }
+
+    @MainActor
+    @objc private func openMainWindow() {
+        presentMainWindow()
+    }
+
+    /// Opens (or focuses) the main window, optionally jumping to a section.
+    @MainActor
+    func presentMainWindow(section: MainWindowSection? = nil) {
+        let controller: MainWindowController
+        if let mainWindowController {
+            controller = mainWindowController
+        } else {
+            controller = MainWindowController(host: self) { [weak self] in
+                self?.mainWindowController = nil
+            }
+            mainWindowController = controller
+        }
+        controller.presentAndFocus(section: section)
+    }
+
+    /// The entry point for "setup" — the Providers page hosts the full backend
+    /// setup flow that used to live in a standalone window. Every programmatic
+    /// jump there means "set up a provider", so it lands on Providers rather
+    /// than the General page a bare "open settings" would show.
+    @MainActor
+    func presentEngineSetup() {
+        presentMainWindow(section: .providers)
+    }
+
+    @objc func contactSupport() {
+        let metadata = supportMetadata()
+        let subject = "Gizmate bug or request"
+        let body = """
+        Hey Vadim,
+
+        <tell me about your bug or request>
+
+        --
+
+        \(metadata)
+        """
+
+        var components = URLComponents(string: "https://mail.google.com/mail/")!
+        components.queryItems = [
+            URLQueryItem(name: "view", value: "cm"),
+            URLQueryItem(name: "fs", value: "1"),
+            URLQueryItem(name: "to", value: "tsoivadim97@gmail.com"),
+            URLQueryItem(name: "su", value: subject),
+            URLQueryItem(name: "body", value: body)
+        ]
+
+        if let url = components.url, NSWorkspace.shared.open(url) {
+            return
+        }
+
+        let errorAlert = NSAlert()
+        errorAlert.messageText = "Could not open Gmail"
+        errorAlert.informativeText = "Please email Vadim directly at tsoivadim97@gmail.com."
+        errorAlert.alertStyle = .warning
+        Task { _ = await errorAlert.run() }
+    }
+
+    private func supportMetadata() -> String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? "unknown"
+        let build = info["CFBundleVersion"] as? String ?? "unknown"
+        let osVersion = ProcessInfo.processInfo.operatingSystemVersionString
+        let architecture = nativeArchitecture
+        let screenCount = NSScreen.screens.count
+
+        return """
+        App: Gizmate \(version)
+        Build: \(build)
+        macOS: \(osVersion)
+        Mac: \(hardwareModel()) (\(architecture))
+        Number of screens: \(screenCount)
+        Triggered from: menu bar
+        """
+    }
+
+    private var nativeArchitecture: String {
+        #if arch(arm64)
+        return "arm64"
+        #elseif arch(x86_64)
+        return "x86_64"
+        #else
+        return "unknown"
+        #endif
+    }
+
+    private func hardwareModel() -> String {
+        var size = 0
+        guard sysctlbyname("hw.model", nil, &size, nil, 0) == 0, size > 0 else {
+            return "unknown Mac"
+        }
+
+        var buffer = [CChar](repeating: 0, count: size)
+        guard sysctlbyname("hw.model", &buffer, &size, nil, 0) == 0 else {
+            return "unknown Mac"
+        }
+
+        return String(cString: buffer)
+    }
+
+    @MainActor
+    func presentShortcutRecorder(for action: GlobalShortcutAction) {
+        // Every listener goes quiet while the panel is up. A registered Carbon
+        // hotkey swallows its combination system-wide — the press arrives as a
+        // hotkey event and never reaches the app's NSEvent queue — so recording
+        // over an already-bound key used to fire that action and leave the
+        // recorder seeing nothing at all. The double-tap detectors and the
+        // spare-mouse-button tap eat their own inputs the same way.
+        globalHotKeys.forEach { $0.unregister() }
+        modifierDetectors.forEach { $0.isEnabled = false }
+        mouseButtonMonitors.forEach { $0.stop() }
+        trackpadTapMonitors.forEach { $0.stop() }
+        shortcutRecorderWindowController?.close()
+        let controller = ShortcutRecorderWindowController(
+            title: action.menuTitle,
+            currentShortcut: shortcut(for: action),
+            onShortcut: { [weak self] shortcut in
+                let didSet = self?.setKeyboardShortcut(shortcut, for: action) ?? false
+                self?.mainWindowController?.bridge.refreshFromHost()
+                return didSet
+            },
+            onClose: { [weak self] in
+                // Rebuild from the store rather than re-enabling in place: OK
+                // already saved the new key, Cancel changed nothing.
+                self?.setupGlobalHotKeys()
+                self?.shortcutRecorderWindowController = nil
+            }
+        )
+        shortcutRecorderWindowController = controller
+        controller.present()
+    }
+
+    /// The gizmo counterpart of `presentShortcutRecorder(for:)`, with the same
+    /// quiet-everything choreography — the comment above explains why every
+    /// listener stops while the panel is up.
+    @MainActor
+    func presentShortcutRecorder(forGizmo id: String) {
+        guard let gizmo = WebGizmos.shared.gizmos[id] else { return }
+        globalHotKeys.forEach { $0.unregister() }
+        modifierDetectors.forEach { $0.isEnabled = false }
+        mouseButtonMonitors.forEach { $0.stop() }
+        trackpadTapMonitors.forEach { $0.stop() }
+        shortcutRecorderWindowController?.close()
+        let controller = ShortcutRecorderWindowController(
+            title: gizmo.name,
+            currentShortcut: GizmoShortcutStore.shortcut(for: id),
+            onShortcut: { [weak self] shortcut in
+                let didSet = self?.setGizmoShortcut(shortcut, for: id) ?? false
+                self?.mainWindowController?.bridge.refreshFromHost()
+                return didSet
+            },
+            onClose: { [weak self] in
+                self?.setupGlobalHotKeys()
+                self?.shortcutRecorderWindowController = nil
+            }
+        )
+        shortcutRecorderWindowController = controller
+        controller.present()
+    }
+
+    /// One scan over everything that can hold a key — the reserved Ask alias,
+    /// every built-in action, and every bound gizmo — so the two setters below
+    /// cannot disagree about what "taken" means.
+    @MainActor
+    private func isShortcutTaken(
+        _ shortcut: GlobalShortcut,
+        excludingAction: GlobalShortcutAction? = nil,
+        excludingGizmo: String? = nil
+    ) -> Bool {
+        if shortcut == GlobalShortcutAction.askGizmateAlias { return true }
+        if shortcut == GlobalShortcutAction.ringAlias, excludingAction != .quickMenu { return true }
+        for action in GlobalShortcutAction.allCases where action != excludingAction {
+            if self.shortcut(for: action) == shortcut { return true }
+        }
+        let bound = GizmoShortcutStore.assignments(ids: Array(WebGizmos.shared.gizmos.keys))
+        for (id, taken) in bound where id != excludingGizmo {
+            if taken == shortcut { return true }
+        }
+        return false
+    }
+
+    @MainActor
+    private func setKeyboardShortcut(_ shortcut: GlobalShortcut, for action: GlobalShortcutAction) -> Bool {
+        guard !isShortcutTaken(shortcut, excludingAction: action) else { return false }
+        GlobalShortcutStore.set(shortcut, for: action)
+        setupGlobalHotKeys()
+        return true
+    }
+
+    /// The gizmo counterpart of `setKeyboardShortcut`.
+    @MainActor
+    func setGizmoShortcut(_ shortcut: GlobalShortcut, for id: String) -> Bool {
+        guard !isShortcutTaken(shortcut, excludingGizmo: id) else { return false }
+        GizmoShortcutStore.set(shortcut, for: id)
+        setupGlobalHotKeys()
+        return true
+    }
+
+    @MainActor
+    @objc func resetKeyboardShortcuts() {
+        GlobalShortcutStore.resetToDefaults()
+        setupGlobalHotKeys()
+    }
+
+    @objc func quit() {
+        NSApplication.shared.terminate(nil)
+    }
+
+    /// Builds the application's main menu. An accessory (LSUIElement) app gets no
+    /// menu bar by default, so the standard text-editing key equivalents
+    /// (⌘C / ⌘V / ⌘X / ⌘A / ⌘Z) never reach the focused text field — they are
+    /// delivered through the Edit menu. The menu surfaces only while Gizmate is the
+    /// active app. ⌘Q is deliberately bound to "Close Window" rather than Quit:
+    /// Gizmate lives in the menu bar, so closing the window must not kill it — users
+    /// quit via the status-bar "Quit Gizmate" item.
+    func installMainMenu() {
+        let mainMenu = NSMenu()
+
+        // The first submenu is always treated as the application menu; the system
+        // substitutes the app name for its title.
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+        let appMenu = NSMenu()
+        appItem.submenu = appMenu
+        appMenu.addItem(withTitle: "Hide Gizmate",
+                        action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = appMenu.addItem(withTitle: "Hide Others",
+                        action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(.separator())
+        // ⌘Q closes the front window (routed through the responder chain) instead
+        // of terminating — the accessory app keeps running in the menu bar.
+        appMenu.addItem(withTitle: "Close Window",
+                        action: #selector(NSWindow.performClose(_:)), keyEquivalent: "q")
+
+        // Edit menu — actions target nil so they dispatch down the responder chain
+        // to the first-responder text view, enabling copy/paste/etc. everywhere.
+        let editItem = NSMenuItem()
+        mainMenu.addItem(editItem)
+        let editMenu = NSMenu(title: "Edit")
+        editItem.submenu = editMenu
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Delete", action: #selector(NSText.delete(_:)), keyEquivalent: "")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    @MainActor
+    @objc func checkForUpdates() {
+        NSApp.activate(ignoringOtherApps: true)
+        updaterController?.checkForUpdates(nil)
+    }
+
+    /// Record (or clear) a pending update and refresh every surface that shows
+    /// it — the sidebar badge (via notification) and the next menu rebuild.
+    @MainActor
+    func setAvailableUpdate(_ update: SUAppcastItem?) {
+        availableUpdate = update
+        NotificationCenter.default.post(name: .updateAvailabilityChanged, object: nil)
+    }
+}

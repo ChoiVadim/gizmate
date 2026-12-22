@@ -1,0 +1,69 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="robots" content="noindex"><title>qr-from-screen</title><script>parent.Live.join(window, "qr-from-screen")</script><script src="kit.js"></script><body>
+<style>
+  .list > .row { align-items: flex-start; }
+  .list > .row > [data-symbol] { margin-top: 2px; }
+  .list > .row > button { margin-top: 1px; }
+  .payload { word-break: break-all; max-height: 48px; overflow: auto; user-select: text; -webkit-user-select: text; }
+</style>
+<div id="list" class="list"></div>
+<script>
+// Drag over a QR code on screen. A web link opens in the browser; anything else (text, Wi-Fi, a contact, mailto:...)
+// is copied. Several codes in the area: a window lists them.
+// Only http(s) links open: other schemes can launch apps without asking.
+const isWebLink = (s) => /^https?:\/\/\S+$/i.test(s.trim());
+const copy = async (s) => { await gizmate.clipboard.write(s); await gizmate.toast('Copied') };
+
+// What a code holds, for its icon and its detail line.
+function kind(payload) {
+  if (isWebLink(payload)) return ['link', 'Link'];
+  if (/^WIFI:/i.test(payload)) return ['wifi', 'Wi-Fi network'];
+  if (/^mailto:/i.test(payload)) return ['envelope', 'Email'];
+  if (/^(BEGIN:VCARD|MECARD:)/i.test(payload)) return ['person.crop.circle', 'Contact'];
+  if (/^tel:/i.test(payload)) return ['phone', 'Phone number'];
+  return ['text.alignleft', 'Text'];
+}
+
+function button(label, run) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = async () => { await run(); gizmate.close() };
+  return b;
+}
+
+async function choose(codes) {
+  for (const { payload, symbology } of codes) {
+    const [symbol, what] = kind(payload);
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `<span data-symbol="${symbol}"></span><div class="grow"><div class="payload"></div><div class="subheadline secondary"></div></div>`;
+    row.querySelector('.payload').textContent = payload;
+    row.querySelector('.subheadline').textContent = symbology ? `${what} · ${symbology}` : what;
+    if (isWebLink(payload)) row.append(button('Open', () => gizmate.open(payload.trim())));
+    row.append(button('Copy', () => copy(payload)));
+    document.getElementById('list').append(row);
+  }
+  gizmate.ui.fit({ max: 480 });
+  await gizmate.show();
+}
+
+(async () => {
+  let keepOpen = false;
+  try {
+    const shot = await gizmate.screenshot('area');
+    if (!shot) return; // Esc
+    // QR codes first, then any other code in the area (Data Matrix, EAN...); the same payload once.
+    const codes = (await gizmate.barcodes(shot.path))
+      .filter((c) => c.payload)
+      .sort((a, b) => (b.symbology === 'QR') - (a.symbology === 'QR'))
+      .filter((c, i, all) => all.findIndex((d) => d.payload === c.payload) === i);
+    if (!codes.length) await gizmate.toast('No QR code found');
+    else if (codes.length > 1) { keepOpen = true; await choose(codes) }
+    else if (isWebLink(codes[0].payload)) { await gizmate.open(codes[0].payload.trim()); await gizmate.toast('Opened') }
+    else await copy(codes[0].payload);
+  } catch (e) {
+    await gizmate.toast(e.message || String(e));
+  } finally {
+    if (!keepOpen) gizmate.close();
+  }
+})();
+</script>

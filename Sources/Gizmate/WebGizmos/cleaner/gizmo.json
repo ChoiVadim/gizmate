@@ -1,0 +1,1 @@
+{ "name": "Cleaner", "description": "Shows what fills your disk as a map of rings. Click into a folder, drag what you don't need to the bottom, and move it all to the Trash.", "icon": "chart.pie", "place": "ring", "size": [800, 560] }

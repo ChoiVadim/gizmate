@@ -1,0 +1,1 @@
+{ "name": "Login Codes", "description": "Shows the sign-in code from a new text message or mail at the top of the screen. Click it to copy. Needs Full Disk Access.", "icon": "ellipsis.message", "place": "background", "size": [320, 80] }

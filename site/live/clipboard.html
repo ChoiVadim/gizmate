@@ -1,0 +1,145 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="robots" content="noindex"><title>clipboard</title><script>parent.Live.join(window, "clipboard")</script><script src="kit.js"></script><body>
+<style>
+  body { height: 100vh; display: flex; flex-direction: column; gap: 8px; }
+  .head { flex: none; min-height: 28px; }
+  /* Tiles two across, one shape for every kind, as Screenshots lays out its pictures. */
+  .clips { flex: 1; overflow: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 8px; align-content: start; }
+  .clips > .empty, #more { grid-column: 1 / -1; }
+  .item { position: relative; min-width: 0; }
+  .thumb { aspect-ratio: 16 / 10; border-radius: var(--concentric); background: var(--fill-2); overflow: hidden;
+    box-shadow: inset 0 0 0 .5px rgba(255,255,255,.12); transition: filter .12s; }
+  .item:hover .thumb { filter: brightness(1.18); }
+  .thumb.picture { background: var(--fill); }
+  .thumb.picture img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+  .thumb.text { padding: 7px 9px; }
+  .thumb.text div { font-size: 12px; line-height: 15px; white-space: pre-wrap; word-break: break-word;
+    display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+  .thumb.link, .thumb.file { padding: 9px; display: flex; flex-direction: column; justify-content: space-between; }
+  .thumb.link [data-symbol] { align-self: flex-start; font-size: 18px; color: var(--label-2); }
+  .thumb.link .host { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thumb.link .path { word-break: break-all; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .thumb.file { align-items: center; justify-content: center; gap: 6px; }
+  .thumb.file img { width: 40px; height: 40px; object-fit: contain; }
+  .thumb.file span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .when { margin-top: 4px; display: flex; gap: 4px; align-items: center; white-space: nowrap; overflow: hidden; }
+  .when .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .when .pinmark { font-size: 10px; }
+  .acts { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
+  .acts button { min-width: 24px; padding: 0 6px; }
+</style>
+<div class="row head"><span id="count" class="subheadline secondary grow"></span><button id="clear">Clear</button></div>
+<div id="list" class="clips"></div>
+<script>
+// Everything you copy, text, pictures and files, newest first; a copy a password manager marks concealed never lands here.
+// Press a row to paste it where you are typing, drag it out, pin it to the top, or copy it again.
+// Pictures are kept in this gizmo's .gizmate/data, and so are files copied out of a temp folder;
+// text and file paths in its localStorage.
+const LIMIT = 200, PAGE = 20;
+const DATA = `${gizmate.folder}/.gizmate/data`;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+let items = JSON.parse(localStorage.getItem('items') || '[]');
+let shown = PAGE;
+
+const save = () => localStorage.setItem('items', JSON.stringify(items));
+const hashText = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return 't' + (h >>> 0).toString(36) + s.length };
+const time = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const stamp = (d = new Date(), p = (n) => String(n).padStart(2, '0')) =>
+  `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} at ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`;
+const ours = (i) => i.kind === 'image' || i.kept;
+// Deletes what a card kept: a picture's file, or the folder a file was kept in.
+const forget = (i) => ours(i) && gizmate.exec(i.kept ? 'rm -rf "$(dirname "$1")"' : 'rm -f "$1"', { args: [i.path] });
+
+async function record(copy) {
+  let item;
+  if (copy.image) {
+    const id = crypto.randomUUID();
+    // A name to live with, as it is what the picture is called where it is dragged to.
+    const kept = `${DATA}/${id}/Picture ${stamp()}.png`;
+    const run = await gizmate.exec('mkdir -p "$(dirname "$2")" && cp "$1" "$2" && shasum -a 256 "$2" | cut -c1-40', { args: [copy.image, kept] });
+    if (run.code !== 0) return console.error('could not keep a copied picture', run.stderr);
+    item = { id, kind: 'image', path: kept, kept: true, hash: 'i' + run.stdout.trim() };
+  } else if (copy.file) {
+    const id = crypto.randomUUID();
+    item = { id, kind: 'file', path: copy.file, hash: 'f' + copy.file };
+    // An app that copies a file out of its temp folder (Telegram, a browser) deletes it within
+    // minutes, and the card would drag and paste nothing. A clone costs no space until one changes.
+    if (/^\/(private\/)?(var\/folders|tmp)\//.test(copy.file)) {
+      item.path = `${DATA}/${id}/${copy.file.split('/').pop()}`; item.kept = true;
+      const run = await gizmate.exec('mkdir -p "$(dirname "$2")" && { cp -cR "$1" "$2" 2>/dev/null || cp -R "$1" "$2"; }', { args: [copy.file, item.path] });
+      if (run.code !== 0) return console.error('could not keep a copied file', run.stderr);
+    }
+  } else if (copy.text && copy.text.trim()) {
+    item = { id: crypto.randomUUID(), kind: 'text', text: copy.text, hash: hashText(copy.text) };
+  } else return;
+  // A copy seen before moves to the top rather than repeating, and keeps its pin.
+  const seen = items.find((i) => i.hash === item.hash);
+  if (seen && ours(seen) && ours(item)) { forget(item); item.path = seen.path; item.kept = seen.kept }
+  items = items.filter((i) => i.hash !== item.hash);
+  item.time = time(); item.pinned = !!seen?.pinned;
+  items.unshift(item);
+  const pinned = items.filter((i) => i.pinned), rest = items.filter((i) => !i.pinned);
+  rest.splice(LIMIT).forEach(forget);
+  items = [...pinned, ...rest];
+  save(); draw();
+}
+gizmate.on('clipboard', record);
+// A file dropped here is kept as if it had been copied: a PNG as a picture, anything else as its file.
+gizmate.ui.dropTarget({ symbol: 'clipboard', title: 'Drop to Keep Here' });
+gizmate.on('drop', async ({ paths }) => { for (const path of paths) await record(/\.png$/i.test(path) ? { image: path } : { file: path }) });
+
+const label = (i) => i.kind === 'image' ? 'Picture' : i.kind === 'file' ? 'File' : link(i.text) ? 'Link'
+  : `${i.text.length.toLocaleString()} character${i.text.length === 1 ? '' : 's'}`;
+
+// A copied link reads as where it goes: its site, then its path.
+const link = (t) => { if (!/^https?:\/\/\S+$/.test(t.trim())) return null; try { return new URL(t.trim()) } catch { return null } };
+
+function body(i) {
+  if (i.kind === 'image') return `<div class="thumb picture"><img src="${gizmate.fileURL(i.path)}" alt=""></div>`;
+  if (i.kind === 'file') return `<div class="thumb file"><img src="${gizmate.thumbnail(i.path, 80)}" alt=""><span class="subheadline">${esc(i.path.split('/').pop())}</span></div>`;
+  const url = link(i.text);
+  if (url) return `<div class="thumb link"><span data-symbol="link"></span><div><div class="host">${esc(url.host.replace(/^www\./, ''))}</div>
+      <div class="path subheadline secondary">${esc((url.pathname + url.search).replace(/^\/$/, '') || url.href)}</div></div></div>`;
+  return `<div class="thumb text"><div>${esc(i.text.length > 300 ? i.text.slice(0, 300) + '…' : i.text)}</div></div>`;
+}
+const drag = (i) => i.kind === 'image' ? `data-drag-image="${esc(i.path)}"` : i.kind === 'file'
+  ? `data-drag-files='${esc(JSON.stringify([i.path]))}'` : `data-drag-text="${esc(i.text)}"`;
+
+function draw() {
+  $('count').textContent = items.length ? `${items.length} cop${items.length === 1 ? 'y' : 'ies'}` : '';
+  $('clear').hidden = !items.length;
+  if (!items.length) { $('list').innerHTML = '<div class="empty">Nothing copied yet.</div>'; return }
+  $('list').innerHTML = items.slice(0, shown).map((i) => `<div class="item ${i.pinned ? 'pinned' : ''}" data-id="${i.id}" ${drag(i)}>
+      ${body(i)}
+      <span class="acts reveal"><button class="pin" title="${i.pinned ? 'Unpin' : 'Pin to the Top'}"><span data-symbol="${i.pinned ? 'pin.fill' : 'pin'}"></span></button>
+        <button class="copy" title="Copy"><span data-symbol="doc.on.doc"></span></button></span>
+      <div class="when subheadline secondary">${i.pinned ? '<span class="pinmark" data-symbol="pin.fill" title="Pinned"></span>' : ''}<span>${i.time}</span><span>·</span><span class="grow">${esc(label(i))}</span></div>
+    </div>`).join('')
+    + (items.length > shown ? `<button id="more">Show ${Math.min(PAGE, items.length - shown)} More</button>` : '');
+  for (const card of $('list').querySelectorAll('.item')) {
+    const item = items.find((i) => i.id === card.dataset.id);
+    card.onclick = async (e) => {
+      if (e.target.closest('.acts')) return;
+      // Into the app in front: a picture as a picture, a file as its path.
+      await gizmate.paste(item.kind === 'image' ? { image: item.path } : item.kind === 'file' ? item.path : item.text);
+    };
+    card.querySelector('.pin').onclick = () => {
+      item.pinned = !item.pinned;
+      items = [...items.filter((i) => i.pinned), ...items.filter((i) => !i.pinned)];
+      save(); draw();
+    };
+    card.querySelector('.copy').onclick = async () => {
+      await gizmate.clipboard.write(item.kind === 'image' ? { image: item.path } : item.kind === 'file' ? item.path : item.text);
+      gizmate.toast('Copied');
+    };
+  }
+  if ($('more')) $('more').onclick = () => { shown += PAGE; draw() };
+}
+
+$('clear').onclick = () => {
+  items.forEach(forget);
+  items = []; save(); draw();
+};
+gizmate.on('show', () => { shown = PAGE; draw() });
+draw();
+</script>

@@ -1,0 +1,7 @@
+{
+  "ring": ["explain", "rewrite", "reply", "ask", "screenshot", {"folder": "Folder", "icon": "folder", "items": ["window-layout", "color-picker", "note", "qr-from-screen", "*"]}, "dictate", "live"],
+  "left": ["clipboard", "screenshots", "folder-hub", "drive-drop", "telegram-saved"],
+  "right": ["inbox", "note", "ask", "generate"],
+  "top": ["sound", "now-playing", "task-manager", "system-monitor", "displays", "network", "shelf", "scratchpad", "homebrew"],
+  "off": ["mic-mute", "screen-recorder", "todo", "edit-screenshot", "read-aloud", "add-to-calendar", "company-research", "run-in-terminal", "screenshare-hide", "ai-usage", "capture-extract", "capture", "gen-z", "app-updates", "cleaner", "command-bar", "image-batch", "keep-awake", "paste-plain", "place-lookup", "port-manager", "quick-toggles", "summarize-page", "task-manager", "uninstaller", "join-call"]
+}

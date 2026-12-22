@@ -1,0 +1,93 @@
+<style>
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 6px; vertical-align: 1px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 8px; }
+  .stats .title { margin: 0; }
+  .g-chart, .segments { margin-top: 8px; }
+  .module > .subheadline, .module > .secondary { margin-top: 6px; }
+</style>
+<div id="app" class="column"><div class="empty">Reading local logs…</div></div>
+<script>
+// How much Claude Code, Codex and Cursor were used, from the logs they keep on this Mac (usage.py).
+// The button is the last 30 days, its fan Today, Week, Month or 90 days. The last answer is kept
+// and drawn at once while a fresh one is read. Active time counts 10-minute slots with any activity.
+const days = { 'Today': 1, 'Week': 7, 'Month': 30, '90 days': 90 }[gizmate.option] || 30;
+const COLORS = { claude: 'var(--orange)', codex: 'var(--green)', cursor: 'var(--blue)' };
+const LAST = `${gizmate.folder}/.gizmate/data/last.json`;
+const app = document.getElementById('app');
+gizmate.ui.fit();
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function big(n) {
+  if (n >= 1e9) return (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + 'B';
+  if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k';
+  return String(n);
+}
+function hours(min) {
+  if (min < 60) return `${min}m`;
+  const h = min / 60;
+  return h >= 10 ? `${Math.round(h)}h` : `${h.toFixed(1)}h`;
+}
+const dayLabel = (d) => new Date(d + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+function bars(tool) {
+  if (tool.daily.length < 2) return '';
+  return gizmate.ui.chart({ type: 'bars', height: 28, series: [{ values: tool.daily.map((d) => d.minutes), color: COLORS[tool.id] }],
+    titles: tool.daily.map((d) => `${dayLabel(d.day)}: ${hours(d.minutes)}, ${d.prompts} prompts, ${big(d.tokens)} tokens`) });
+}
+
+const stat = (value, label, title = '') =>
+  `<div${title ? ` title="${title}"` : ''}><div class="title">${value}</div><div class="subheadline secondary">${label}</div></div>`;
+
+function card(tool) {
+  const open = `<div class="module" style="--c:${COLORS[tool.id]}">`;
+  const name = `<div class="headline"><span class="dot"></span>${esc(tool.name)}</div>`;
+  const top = (detail) => `<div class="spread">${name}<span class="subheadline secondary">${detail}</span></div>`;
+  if (!tool.found) return `${open}${top('')}<div class="secondary">No local logs on this Mac.</div></div>`;
+  if (tool.error) return `${open}${top('')}<div class="error">${esc(tool.error)}</div></div>`;
+  if (!(tool.minutes || tool.prompts || tool.tokens)) return `${open}${top(tool.lastDay ? `last used ${dayLabel(tool.lastDay)}` : 'never used')}
+    <div class="secondary">Not used in this period.</div></div>`;
+  const meta = [];
+  if (tool.models.length) meta.push(tool.models.map(([m]) => esc(m)).join(', '));
+  if (tool.limit) meta.push(`${Math.round(tool.limit.usedPercent)}% of the ${tool.limit.windowMinutes >= 10080 ? 'weekly' : tool.limit.windowMinutes / 60 + '-hour'} limit used, resets ${new Date(tool.limit.resetsAt).toLocaleDateString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`);
+  return `${open}${top(tool.daily.length > 1 ? `${tool.activeDays} of ${tool.daily.length} days` : '')}
+    <div class="stats">
+      ${stat(hours(tool.minutes), 'Active')}
+      ${stat(big(tool.prompts), 'Prompts')}
+      ${stat(big(tool.sessions), 'Sessions')}
+      ${stat(big(tool.tokens), 'Tokens', `${big(tool.output)} output tokens; the rest is input and cache`)}
+    </div>
+    ${bars(tool)}
+    ${meta.length ? `<div class="subheadline secondary">${meta.join(' · ')}</div>` : ''}
+  </div>`;
+}
+
+function draw(r, note) {
+  const total = r.tools.reduce((s, t) => s + (t.minutes || 0), 0);
+  const share = total ? `<div class="segments" title="Share of active time">${r.tools.filter((t) => t.minutes).map((t) =>
+    `<i style="width:${(t.minutes / total) * 100}%;background:${COLORS[t.id]}" title="${esc(t.name)}: ${Math.round((t.minutes / total) * 100)}%"></i>`).join('')}</div>` : '';
+  const span = r.from === r.to ? dayLabel(r.to) : `${dayLabel(r.from)} – ${dayLabel(r.to)}`;
+  app.innerHTML = `<div class="module"><div class="spread"><div class="headline">${r.days === 1 ? 'Today' : `Last ${r.days} days`}</div>
+    <span class="subheadline secondary" id="note">${note || span}</span></div>${share}</div>
+    ${r.tools.map(card).join('')}`;
+}
+
+(async () => {
+  let shown = false;
+  if (await gizmate.fs.stat(LAST)) {
+    const last = JSON.parse(await gizmate.fs.read(LAST));
+    if (last.days === days) { draw(last, 'Updating…'); shown = true }
+  }
+  if (!shown) app.innerHTML = '<div class="empty">Reading local logs… The first time takes about half a minute.</div>';
+  try {
+    if (!shown) { await gizmate.ui.uv(app); app.innerHTML = '<div class="empty">Reading local logs… The first time takes about half a minute.</div>' }
+    const run = await gizmate.exec('uv run --quiet usage.py "$1"', { args: [String(days)], timeout: 600, readOnly: true });
+    if (run.code !== 0) throw new Error(run.stderr.trim().split('\n').pop() || 'usage.py failed');
+    draw(JSON.parse(run.stdout));
+    gizmate.fs.write(LAST, run.stdout);
+  } catch (e) {
+    if (shown) document.getElementById('note').textContent = 'Could not update: ' + e.message;
+    else { app.innerHTML = '<div class="error"></div>'; app.firstChild.textContent = e.message }
+  }
+})();
+</script>

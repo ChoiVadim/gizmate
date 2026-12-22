@@ -1,0 +1,151 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="robots" content="noindex"><title>screenshot</title><script>parent.Live.join(window, "screenshot")</script><script src="kit.js"></script><body>
+<style>
+  /* One size for every screenshot, as Shottr's: the picture fits a 216×144 frame, the window never changes. */
+  .frame { height: 144px; display: flex; align-items: center; justify-content: center; }
+  #shot { max-width: 100%; max-height: 100%; border-radius: 6px; }
+  .actions { display: flex; justify-content: space-between; margin-top: 8px; }
+  /* Pinned: the picture alone, as big as it was on screen. */
+  body.card { padding: 0; }
+  body.card .frame { display: block; height: auto; }
+  body.card #shot { display: block; max-width: none; max-height: none; border-radius: 0; }
+  body.card .actions { display: none; }
+</style>
+<div class="frame"><img id="shot" alt=""></div>
+<div class="actions">
+  <button class="plain" id="edit" title="Edit"><span data-symbol="pencil"></span></button>
+  <button class="plain" id="copy" title="Copy"><span data-symbol="doc.on.doc"></span></button>
+  <button class="plain" id="save" title="Save"><span data-symbol="square.and.arrow.down"></span></button>
+  <button class="plain" id="text" title="Copy Text"><span data-symbol="text.viewfinder"></span></button>
+  <button class="plain" id="pin" title="Pin to Screen"><span data-symbol="pin"></span></button>
+</div>
+<script>
+// A screenshot, then a small thumbnail at the pointer, as Shottr's: ⌘C copies it and ⌘S saves it to the folder
+// macOS keeps screenshots in (System Settings, or ⇧⌘5's Options), at once, the window has the keyboard. Its buttons
+// edit it, copy it, save it, copy the text in it, or pin it: the picture alone stays over every window, ⌘C and ⌘S
+// still working, and a right-click for the rest. Drag the picture into any app. A click elsewhere puts the
+// thumbnail away unsaved. The ring button drags an area; its fan takes an area or the screen under the pointer,
+// nothing to draw with (Vadim, 2026-12-17). Screenshots on the edge presses this tool for its Area and Full Screen.
+const MODES = { 'Area': 'area', 'Screen': 'screen' };
+const $ = (id) => document.getElementById(id);
+let path = null, saved = false, pinned = false, busy = false;
+const taken = stamp();
+
+function stamp(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} at ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`;
+}
+
+// Where macOS saves screenshots: the Desktop unless the person chose another folder.
+async function folder() {
+  const run = await gizmate.exec('defaults read com.apple.screencapture location 2>/dev/null', { readOnly: true });
+  return (run.stdout.trim() || '~/Desktop').replace(/^~/, gizmate.home).replace(/\/+$/, '');
+}
+
+// The thumbnail is always the window gizmo.json sizes; pinned, the window takes the picture's size on screen (up to 640×480).
+async function draw() {
+  const img = $('shot');
+  img.src = gizmate.fileURL(path);
+  img.dataset.dragImage = path;
+  if (!pinned) return;
+  const { width, height } = await gizmate.image.info(path);
+  const scale = window.devicePixelRatio || 2;
+  const k = Math.min(1, 640 * scale / width, 480 * scale / height);
+  const w = Math.round(width / scale * k), h = Math.round(height / scale * k);
+  img.style.width = `${w}px`; img.style.height = `${h}px`;
+  await gizmate.resize(w, h);
+}
+
+// A thumbnail goes once it has done its job; a pinned picture stays.
+const done = () => { if (!pinned) gizmate.close() };
+const act = (fn) => async () => {
+  if (busy || !path) return;
+  busy = true;
+  try { await fn() } catch (e) { await gizmate.toast(e.message || String(e)) } finally { busy = false }
+};
+
+const copy = act(async () => {
+  await gizmate.clipboard.write({ image: path });
+  await gizmate.toast('Copied');
+  done();
+});
+
+// Into the folder macOS keeps screenshots in, marked as macOS marks its own, so Screenshots on the edge lists it.
+async function keep() {
+  if (saved) return;
+  const dir = await folder();
+  path = await gizmate.fs.move(path, `${dir}/Screenshot ${taken}.png`);
+  await gizmate.exec('xattr -p com.apple.metadata:kMDItemIsScreenCapture "$1" >/dev/null 2>&1 || xattr -wx com.apple.metadata:kMDItemIsScreenCapture 62706C697374303009080000000000000101000000000000000100000000000000000000000000000009 "$1"', { args: [path] });
+  saved = true;
+  await draw();
+}
+
+const save = act(async () => {
+  await keep();
+  await gizmate.toast(`Saved to ${path.split('/').slice(-2, -1)[0]}`);
+  done();
+});
+
+// Edit is our editor, Screenshots' (arrows, boxes, text, steps, pixelate, crop), as Shottr's: the shot is kept first,
+// so the editor and the edge show the same file. macOS's Markup only when Screenshots is not running.
+const edit = act(async () => {
+  await keep();
+  try {
+    await gizmate.send('screenshots', { edit: path });
+    return done();
+  } catch {}
+  const marked = await gizmate.markup(path);
+  if (marked?.path) { path = marked.path; saved = false; await draw() }
+  await gizmate.show(); // the keyboard back from the drawing window
+});
+
+const text = act(async () => {
+  const words = (await gizmate.ocr(path)).text.trim();
+  if (!words) return gizmate.toast('No text in it');
+  await gizmate.clipboard.write(words);
+  await gizmate.toast('Text copied');
+  done();
+});
+
+const pin = act(async () => {
+  pinned = true;
+  document.body.classList.add('card');
+  await draw();
+  await gizmate.show({ pinned: true });
+});
+
+$('copy').onclick = copy; $('save').onclick = save; $('edit').onclick = edit; $('text').onclick = text; $('pin').onclick = pin;
+
+// e.code, not e.key: ⌘C on a Russian or Korean layout is still KeyC.
+document.addEventListener('keydown', (e) => {
+  if (!e.metaKey) return;
+  if (e.code === 'KeyC') { e.preventDefault(); copy() }
+  if (e.code === 'KeyS') { e.preventDefault(); save() }
+});
+
+document.addEventListener('contextmenu', async (e) => {
+  if (!pinned) return;
+  e.preventDefault();
+  const id = await gizmate.menu([
+    { title: 'Copy', id: 'copy', symbol: 'doc.on.doc' },
+    { title: 'Save', id: 'save', symbol: 'square.and.arrow.down' },
+    { title: 'Copy Text', id: 'text', symbol: 'text.viewfinder' },
+    { title: 'Edit', id: 'edit', symbol: 'pencil' },
+    { separator: true },
+    { title: 'Close', id: 'close', symbol: 'xmark' },
+  ]);
+  ({ copy, save, text, edit, close: () => gizmate.close() })[id]?.();
+});
+
+(async () => {
+  try {
+    const shot = await gizmate.screenshot(MODES[gizmate.option] || 'area');
+    if (!shot || !shot.path) return gizmate.close(); // cancelled
+    path = shot.path;
+    await draw();
+    await gizmate.show();
+  } catch (e) {
+    await gizmate.toast(e.message || String(e));
+    gizmate.close();
+  }
+})();
+</script>

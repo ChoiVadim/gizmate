@@ -1,0 +1,6 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="robots" content="noindex"><title>dictate</title><script>parent.Live.join(window, "dictate")</script><script src="kit.js"></script><body>
+<script>
+// Speak and your words are typed where the caret is, phrase by phrase. Press again (or click the REC pill) to stop.
+// Runs on OpenAI's realtime transcription, so it needs an OpenAI key in Settings › Providers.
+gizmate.dictate({ into: 'app' }).catch((e) => gizmate.toast(e.message)).finally(() => gizmate.close());
+</script>

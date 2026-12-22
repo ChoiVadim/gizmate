@@ -1,0 +1,1 @@
+{ "name": "Todo", "description": "A to-do list on your desktop. Drop files on a task to attach them.", "icon": "checklist", "place": "desktop", "size": [300, 380] }

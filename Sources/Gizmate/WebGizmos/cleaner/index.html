@@ -1,0 +1,314 @@
+<style>
+  body { padding: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  [hidden] { display: none !important; }
+  #start { padding: 12px; overflow-y: auto; }
+  #start progress { width: 100%; margin-top: 4px; }
+  #scan, #map { flex: 1; min-height: 0; }
+  #scan { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px; }
+  #scan .truncate { max-width: 560px; }
+  #map { display: flex; flex-direction: column; }
+  #crumbs { padding: 8px 12px 0; gap: 2px; min-height: 28px; }
+  #crumbs button { flex-shrink: 1; min-width: 24px; }
+  #body { flex: 1; min-height: 0; display: flex; }
+  #disk { flex: 1; min-width: 0; position: relative; }
+  #disk canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #centre { position: absolute; left: 50%; top: 50%; width: 104px; transform: translate(-50%, -50%); text-align: center; pointer-events: none; }
+  #side { width: 290px; padding: 8px 12px 8px 0; display: flex; flex-direction: column; min-height: 0; }
+  #rows { flex: 1; min-height: 0; overflow-y: auto; }
+  #rows .menu-item { gap: 8px; }
+  .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+  #tray { margin: 0 12px 12px; padding: 8px 12px; min-height: 44px; display: flex; align-items: center; gap: 8px; }
+  #tray.over { background: var(--fill-3); box-shadow: inset 0 0 0 2px var(--accent); }
+  #ghost { position: fixed; z-index: 9; pointer-events: none; display: flex; align-items: center; gap: 6px; padding: 4px 10px; background: var(--control); border-radius: 99px; }
+</style>
+<div id="start"></div>
+<div id="scan" hidden>
+  <span class="spinner"></span>
+  <div class="stat numeric" id="scanSize">0 GB</div>
+  <div class="subheadline secondary numeric" id="scanFiles"></div>
+  <div class="caption tertiary truncate" id="scanPath"></div>
+  <button id="stop">Stop</button>
+</div>
+<div id="map" hidden>
+  <div id="crumbs" class="row"></div>
+  <div id="body">
+    <div id="disk"><canvas></canvas><div id="centre"><div class="title numeric" id="centreSize"></div><div class="caption secondary truncate" id="centreName"></div></div></div>
+    <div id="side"><div class="spread" style="padding: 4px 0"><span class="headline truncate" id="shownName"></span><span class="value" id="shownSize"></span></div><div id="rows" class="menu"></div></div>
+  </div>
+  <div id="tray" class="module row"></div>
+</div>
+<div id="ghost" hidden></div>
+<script>
+// What fills a disk, as DaisyDisk draws it: rings around the open folder, a level a ring, each arc as long as its
+// item is big. A click opens a folder, the centre goes back up. What is not needed is dragged to the tray, and
+// only its button moves it to the Trash. Nothing is scanned until the person presses.
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const HOME = gizmate.home, RINGS = 5;
+const bytes = (n) => {
+  const u = ['bytes', 'KB', 'MB', 'GB', 'TB']; let i = 0;
+  while (n >= 1000 && i < u.length - 1) { n /= 1000; i++ }
+  return `${n.toFixed(n < 10 && i ? 1 : 0)} ${u[i]}`;
+};
+const view = (id) => {
+  for (const v of ['start', 'scan', 'map']) $(v).hidden = v !== id;
+  gizmate.resize(800, id === 'start' ? $('start').scrollHeight : 560);   // the list of disks is short, the map is not
+};
+
+// ---- Choosing what to scan
+async function start() {
+  const disks = (await gizmate.volumes.list()).filter((v) => !v.image && v.total);
+  // macOS lets Gizmate list this folder only with Full Disk Access, and refuses without asking.
+  const full = !(await gizmate.fs.stat(`${HOME}/Library/Safari`)) || await gizmate.fs.list(`${HOME}/Library/Safari`).then(() => true, () => false);
+  $('start').innerHTML = `<div class="list">${disks.map((v, i) => `<div class="row"><span data-symbol="${v.internal ? 'internaldrive' : 'externaldrive'}"></span>
+      <div class="grow"><div class="spread"><span>${esc(v.name)}</span><span class="value">${bytes(v.available)} free of ${bytes(v.total)}</span></div>
+      <progress value="${1 - v.available / v.total}"></progress></div><button data-disk="${i}"${i ? '' : ' class="primary"'}>Scan</button></div>`).join('')}
+    <div class="row"><span data-symbol="house"></span><div class="grow">Home folder<div class="subheadline secondary">Your own files, the quicker scan</div></div><button id="home">Scan</button></div>
+    <div class="row"><span data-symbol="folder"></span><div class="grow">Another folder</div><button id="pick">Choose…</button></div>
+    ${full ? '' : `<div class="row"><span data-symbol="lock"></span><div class="grow">Some folders are closed to Gizmate<div class="subheadline secondary">Turn on Full Disk Access to see them. Otherwise macOS asks about them one by one.</div></div><button id="access">Open Settings…</button></div>`}
+  </div>`;
+  view('start');
+  $('start').querySelectorAll('[data-disk]').forEach((b) => { b.onclick = () => { const v = disks[b.dataset.disk]; scan(v.path, v.name, v) } });
+  $('home').onclick = () => scan(HOME, 'Home');
+  $('pick').onclick = async () => {
+    const [path] = await gizmate.pickFiles({ folders: true, files: false }) || [];
+    if (path) scan(path, path.split('/').pop());
+  };
+  if (!full) $('access').onclick = () => gizmate.open('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles');
+}
+
+let root, here, shown, hovered = null, tray = [], trashed = 0;
+async function scan(path, name, disk) {
+  view('scan');
+  $('scanSize').textContent = bytes(0); $('scanFiles').textContent = $('scanPath').textContent = '';
+  gizmate.show({ pinned: true }).catch(() => {});   // a scan takes a while: a click elsewhere must not lose it
+  const run = gizmate.volumes.scan(path, { onProgress: (p) => {
+    $('scanSize').textContent = bytes(p.size);
+    $('scanFiles').textContent = `${p.files.toLocaleString('en')} files`;
+    $('scanPath').textContent = p.path;
+  } });
+  $('stop').onclick = () => run.stop();
+  try {
+    const tree = await run;
+    if (!tree) return start();
+    root = tree; root.name = name; tray = []; trashed = 0; hovered = null;
+    // What the disk uses beyond the files seen: macOS's own volumes, snapshots, folders it keeps closed.
+    const hidden = disk ? disk.total - disk.available - tree.size : 0;
+    if (hidden > 0) { root.items.push({ name: 'System and hidden', size: hidden, other: true }); root.size += hidden }
+    if (tree.denied) gizmate.toast(`${tree.denied} folders were closed to Gizmate`);
+    prepare(root, null, 0); place(); here = root;
+    view('map'); resize(); go(root, false);
+  } catch (e) {
+    await start();
+    gizmate.toast(e.message);
+  }
+}
+
+// ---- The tree
+function prepare(n, parent, depth) {
+  n.parent = parent; n.depth = depth;
+  if (parent) n.path = (parent.path === '/' ? '' : parent.path) + '/' + n.name;
+  if (!n.items) return;
+  const rest = n.size - n.items.reduce((s, i) => s + i.size, 0);
+  if (rest > 0) n.items.push({ name: 'Smaller items', size: rest, other: true });
+  for (const i of n.items) prepare(i, n, depth + 1);
+}
+// Every item's share of the circle, 0 to 1 of the whole, biggest first; zooming is only looking at a part of it.
+function place() {
+  root.x0 = 0; root.x1 = 1;
+  const walk = (n) => {
+    let x = n.x0;
+    n.items.sort((a, b) => !!a.other - !!b.other || b.size - a.size);
+    for (const i of n.items) { i.x0 = x; x += n.size ? (n.x1 - n.x0) * i.size / n.size : 0; i.x1 = x; if (i.items) walk(i) }
+  };
+  walk(root);
+}
+const inside = (n, folder) => { for (; n; n = n.parent) if (n === folder) return true; return false };
+function remove(n) {
+  if (!n.parent) return;
+  n.parent.items = n.parent.items.filter((i) => i !== n);
+  for (let p = n.parent; p; p = p.parent) p.size -= n.size;
+  if (inside(here, n)) here = n.parent;
+}
+const find = (path) => {
+  let n = root;
+  while (n && n.path !== path) n = n.items?.find((i) => !i.other && (path === i.path || path.startsWith(i.path + '/')));
+  return n;
+};
+// What the Mac or the person's account stands on is never collected; what is in it can be.
+const KEEP = new Set([HOME, '/Users/Shared', `${HOME}/.Trash`, ...['Library', 'Desktop', 'Documents', 'Downloads', 'Movies', 'Music', 'Pictures', 'Public', 'Applications',
+  'Library/Application Support', 'Library/Containers', 'Library/Group Containers', 'Library/Preferences', 'Library/Keychains', 'Library/Mobile Documents', 'Library/CloudStorage',
+  'Library/Caches', 'Library/Logs', 'Library/Developer'].map((f) => `${HOME}/${f}`)]);
+const collectable = (n) => !n.other && !!n.parent && !KEEP.has(n.path) && !/^\/[^/]+$/.test(n.path)
+  && !/^\/(System|usr|bin|sbin|private|etc|var|cores|dev)\//.test(n.path) && !/^\/Library\/[^/]+$/.test(n.path) && !/^\/Users\/[^/]+$/.test(n.path)
+  && !/^\/Volumes\/[^/]+$/.test(n.path) && !n.path.startsWith(`${HOME}/.Trash/`);
+
+// ---- The rings
+const canvas = document.querySelector('canvas'), g = canvas.getContext('2d');
+let arcs = [], cam = { x0: 0, x1: 1, depth: 0 }, R = 0, W = 0, H = 0, flight = 0;
+const HOLE = 60;
+const radius = (k) => HOLE + (R - HOLE) * (1 - (1 - k / RINGS) ** 1.3);   // the outer rings are thinner
+function resize() {
+  const box = $('disk').getBoundingClientRect(), d = devicePixelRatio || 1;
+  W = box.width; H = box.height; R = Math.min(W, H) / 2 - 10;
+  canvas.width = W * d; canvas.height = H * d; g.setTransform(d, 0, 0, d, 0, 0);
+}
+// Folders take the hue of where they lie on the circle, paler outwards; files are grey, as in DaisyDisk.
+function colour(n, lit, eye = cam) {
+  const mid = ((n.x0 + n.x1) / 2 - eye.x0) / (eye.x1 - eye.x0), ring = Math.max(0, n.depth - eye.depth - 1);
+  const light = 0.7 + ring * 0.035 + (lit ? 0.1 : 0);
+  if (!n.items) return `oklch(${n.other ? light - 0.25 : light - 0.08} 0.01 260)`;
+  return `oklch(${light} ${0.16 - ring * 0.018} ${(mid * 330 + 5) % 360})`;
+}
+function draw(top) {
+  g.clearRect(0, 0, W, H); arcs = [];
+  const span = cam.x1 - cam.x0, turn = (x) => Math.min(1, Math.max(0, (x - cam.x0) / span)) * Math.PI * 2 - Math.PI / 2;
+  const walk = (n) => {
+    const k = n.depth - cam.depth - 1;
+    if (k >= RINGS) return;
+    if (k > -1) {
+      const a0 = turn(n.x0), a1 = turn(n.x1), r0 = radius(Math.max(0, k)), r1 = radius(Math.min(RINGS, k + 1));
+      const wide = a1 - a0;
+      if (wide < 0.012) return;
+      arcs.push({ n, a0, a1, r0, r1 });
+      g.beginPath(); g.arc(W / 2, H / 2, r1 - 0.75, a0, a1); g.arc(W / 2, H / 2, r0 + 0.75, a1, a0, true); g.closePath();
+      g.globalAlpha = tray.some((t) => inside(n, t)) ? 0.25 : n.other ? 0.45 : 1;
+      g.fillStyle = colour(n, hovered && inside(n, hovered)); g.fill();
+      if (wide < 6.28) { g.globalAlpha = 1; g.globalCompositeOperation = 'destination-out'; g.lineWidth = 1; g.stroke(); g.globalCompositeOperation = 'source-over' }
+    }
+    n.items?.forEach(walk);
+  };
+  walk(top); g.globalAlpha = 1;
+}
+// Opens a folder: the circle turns into it, so where it came from stays clear.
+function go(n, animate = true) {
+  const from = { ...cam }, to = { x0: n.x0, x1: n.x1, depth: n.depth }, top = n.depth < here.depth ? n : here;
+  here = n; hovered = null; cancelAnimationFrame(flight);
+  crumbs(); list(n);
+  if (!animate || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) { cam = to; return draw(n) }
+  const began = performance.now();
+  const step = (now) => {
+    const t = Math.min(1, Math.max(0, (now - began) / 380)), e = 1 - (1 - t) ** 3;
+    cam = t === 1 ? to : { x0: from.x0 + (to.x0 - from.x0) * e, x1: from.x1 + (to.x1 - from.x1) * e, depth: from.depth + (to.depth - from.depth) * e };
+    draw(t === 1 ? n : top);
+    if (t < 1) flight = requestAnimationFrame(step);
+  };
+  flight = requestAnimationFrame(step);
+}
+function hit(e) {
+  const box = canvas.getBoundingClientRect(), x = e.clientX - box.left - W / 2, y = e.clientY - box.top - H / 2, r = Math.hypot(x, y);
+  if (r < HOLE) return 'centre';
+  let a = Math.atan2(y, x); if (a < -Math.PI / 2) a += Math.PI * 2;
+  return arcs.find((s) => r >= s.r0 && r < s.r1 && a >= s.a0 && a < s.a1)?.n || null;
+}
+function hover(n, relist) {
+  if (n === hovered) return;
+  hovered = n; draw(here); centre();
+  if (relist) list(n?.items ? n : n && n.parent !== here ? n.parent : here);
+}
+
+// ---- The words
+function centre() {
+  const n = hovered || here;
+  $('centreSize').textContent = bytes(n.size); $('centreName').textContent = n.name;
+}
+function crumbs() {
+  const way = []; for (let n = here; n; n = n.parent) way.unshift(n);
+  $('crumbs').innerHTML = `<button class="plain" title="Choose another disk or folder" data-up="start"><span data-symbol="chevron.left"></span></button>`
+    + way.map((n, i) => `${i ? '<span class="tertiary">›</span>' : ''}<button class="plain truncate" data-up="${i}">${esc(n.name)}</button>`).join('');
+  $('crumbs').querySelectorAll('button').forEach((b) => { b.onclick = () => b.dataset.up === 'start' ? start() : go(way[b.dataset.up]) });
+}
+let listed = [];
+function list(n) {
+  shown = n; centre();
+  $('shownName').textContent = n.name; $('shownSize').textContent = bytes(n.size);
+  listed = n.items.filter((i) => !tray.some((t) => inside(i, t))).slice(0, 100);
+  $('rows').innerHTML = listed.map((i, at) => `<div class="menu-item" data-at="${at}" title="${esc(i.other ? i.name : i.path)}"><span class="dot" style="background:${colour(i, false, here)}"></span><span class="grow truncate">${esc(i.name)}</span><span class="value">${bytes(i.size)}</span></div>`).join('')
+    || '<div class="empty">Nothing big in here.</div>';
+}
+function showTray() {
+  const size = tray.reduce((s, n) => s + n.size, 0);
+  $('tray').innerHTML = tray.length
+    ? `<span data-symbol="tray.full"></span><div class="grow truncate"><span class="headline numeric">${bytes(size)}</span> <span class="secondary">${esc(tray.map((n) => n.name).join(', '))}</span></div><button id="clear">Put Back</button><button id="trash" class="primary">Move to Trash</button>`
+    : trashed ? `<span data-symbol="trash"></span><div class="grow">${bytes(trashed)} in the Trash<div class="subheadline secondary">The space is free once the Trash is emptied.</div></div><button id="empty">Empty Trash…</button>`
+    : '<span data-symbol="tray.and.arrow.down"></span><div class="grow secondary">Drag what you don’t need here</div>';
+  if (tray.length) { $('clear').onclick = () => { tray = []; refresh() }; $('trash').onclick = trash }
+  else if (trashed) $('empty').onclick = emptyTrash;
+}
+function refresh() { place(); cam = { x0: here.x0, x1: here.x1, depth: here.depth }; hovered = null; draw(here); crumbs(); list(here); showTray() }
+
+// ---- Clearing
+function collect(n) {
+  if (!collectable(n)) return gizmate.toast(n.other ? 'These cannot be moved as one' : `macOS or your account needs ${n.name}. Open it and pick what is inside`);
+  if (tray.some((t) => inside(n, t))) return;
+  tray = tray.filter((t) => !inside(t, n)).concat(n);
+  hovered = null; draw(here); list(here); showTray();
+}
+async function trash() {
+  const going = tray, button = $('trash');
+  button.disabled = $('clear').disabled = true;
+  let problem;
+  try { await gizmate.fs.trash(going.map((n) => n.path)) } catch (e) { problem = e.message }
+  // Some may have gone even when macOS refused another: only what is no longer there leaves the map.
+  const left = await Promise.all(going.map((n) => gizmate.fs.stat(n.path)));
+  going.forEach((n, i) => { if (!left[i]) { trashed += n.size; remove(n) } });
+  tray = going.filter((_, i) => left[i]);
+  refresh();
+  if (tray.length) gizmate.toast(problem || `${tray[0].name} could not be moved`);
+}
+async function emptyTrash() {
+  if (!await gizmate.confirm({ title: 'Empty the Trash?', text: 'Everything in the Trash is deleted for good, not only what you moved now.', button: 'Empty Trash', destructive: true })) return;
+  $('empty').disabled = true;
+  try {
+    await gizmate.apps.script('tell application "Finder" to empty trash', { timeout: 600 });
+    gizmate.toast(`Freed ${bytes(trashed)}`);
+    trashed = 0;
+    const bin = find(`${HOME}/.Trash`); if (bin) remove(bin);
+  } catch (e) { gizmate.toast(e.message) }
+  refresh();
+}
+
+// ---- The pointer: a click opens, a drag carries to the tray, a right click is Finder's few verbs
+const at = (e) => { const row = e.target.closest?.('[data-at]'); return row ? listed[row.dataset.at] : e.target === canvas ? hit(e) : null };
+const over = (e) => { const b = $('tray').getBoundingClientRect(); return e.clientY >= b.top - 8 && e.clientX >= b.left && e.clientX <= b.right };
+let held = null;
+$('body').onpointerdown = (e) => { const n = at(e); if (n && e.button === 0 && !e.ctrlKey) held = { n, x: e.clientX, y: e.clientY, moved: false } };
+addEventListener('pointermove', (e) => {
+  if (!held) return;
+  if (!held.moved && (held.n === 'centre' || held.n.other || Math.hypot(e.clientX - held.x, e.clientY - held.y) < 5)) return;
+  if (!held.moved) { held.moved = true; $('ghost').innerHTML = `<span class="dot" style="background:${colour(held.n)}"></span>${esc(held.n.name)} <span class="secondary">${bytes(held.n.size)}</span>`; $('ghost').hidden = false }
+  $('ghost').style.left = `${e.clientX + 10}px`; $('ghost').style.top = `${e.clientY - 12}px`;
+  $('tray').classList.toggle('over', over(e));
+});
+const drop = () => { held = null; $('ghost').hidden = true; $('tray').classList.remove('over') };
+addEventListener('pointercancel', drop);
+addEventListener('pointerup', (e) => {
+  const h = held; if (!h) return;
+  drop();
+  if (h.moved) { if (over(e)) collect(h.n); return }
+  if (h.n === 'centre') { if (here.parent) go(here.parent) }
+  else if (h.n.items) go(h.n);
+  else if (!h.n.other) gizmate.quickLook([h.n.path]);
+});
+canvas.onpointermove = (e) => { if (held?.moved) return; const n = hit(e); hover(n === 'centre' ? null : n, true); canvas.style.cursor = n === 'centre' ? (here.parent ? 'pointer' : '') : n?.items ? 'pointer' : '' };
+canvas.onpointerleave = () => { if (!held) hover(null, true) };
+$('rows').onpointerover = (e) => { if (!held) hover(at(e), false) };
+$('rows').onpointerleave = () => { if (!held) hover(null, false) };
+$('body').oncontextmenu = async (e) => {
+  e.preventDefault();
+  const n = at(e); if (!n || n === 'centre' || n.other) return;
+  const pick = await gizmate.menu([{ id: 'look', title: 'Quick Look', symbol: 'eye' }, { id: 'reveal', title: 'Show in Finder', symbol: 'folder' }, { separator: true },
+    { id: 'collect', title: 'Collect for the Trash', symbol: 'tray.and.arrow.down', enabled: collectable(n) }]);
+  if (pick === 'look') gizmate.quickLook([n.path]);
+  if (pick === 'reveal') gizmate.reveal(n.path);
+  if (pick === 'collect') collect(n);
+};
+addEventListener('keydown', (e) => {
+  if ($('map').hidden) return;
+  if (e.code === 'Space' && hovered && !hovered.other) { e.preventDefault(); gizmate.quickLook([hovered.path]) }
+  if ((e.code === 'Backspace' || (e.metaKey && e.code === 'ArrowUp')) && here.parent) { e.preventDefault(); go(here.parent) }
+});
+new ResizeObserver(() => { if (!$('map').hidden) { resize(); draw(here) } }).observe($('disk'));
+showTray();
+start();
+</script>

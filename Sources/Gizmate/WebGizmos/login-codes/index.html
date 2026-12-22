@@ -1,0 +1,192 @@
+<style>
+  body { overflow: hidden; }
+  #card { height: calc(100vh - 24px); gap: 10px; cursor: pointer; }
+  #card > [data-symbol] { font-size: 20px; }
+  #card .grow { min-width: 0; }
+</style>
+
+<div class="row" id="card" title="Copy the code">
+  <span data-symbol="ellipsis.message"></span>
+  <div class="grow">
+    <div class="title numeric" id="code"></div>
+    <div class="subheadline secondary truncate" id="from"></div>
+  </div>
+  <button class="primary" id="copy">Copy</button>
+  <button class="plain" id="close" title="Close"><span data-symbol="xmark"></span></button>
+</div>
+
+<script>
+// A sign-in code that arrives in Messages (iMessage, or SMS forwarded from the iPhone) or in Mail shows at the top
+// of the screen, and a click copies it. Nothing is copied by itself, and the window never takes the keyboard.
+//
+// Neither app says when something comes, and gizmate.watch hears files added to a folder, not written to. So the time
+// on each database's journal is looked at every second, and the database is read only when it moved.
+// Mail's is on this Mac too: any account in it works, with no key and nothing sent anywhere, while Mail is open.
+const STAY = 60e3;         // how long the window waits for a click
+
+// The words that make a number a code. "промокод" and coupon codes are not.
+const WORDS = /인증\s*번호|인증\s*코드|확인\s*코드|보안\s*코드|승인\s*번호를? 입력|일회용|\bOTP\b|\bpasscode\b|\bone[- ]time\b|\bverification\b|\bcode\b|(?<![а-яё])код|парол|验证码|驗證碼|認証|確認コード/gi;
+const NOT_LOGIN = /promo|coupon|discount|voucher|\d% off|\bzip code\b|промокод|скидк|쿠폰|할인\s*코드/i;
+// 4 to 8 digits, or 123-456. Not part of a phone number, a sum, a date, a time or a link.
+const NUMBER = /(?<![\d.,:\/+=*]|\d[- ]|[a-z\d]{2}-)(?<![a-z_])(\d{3}[- ]\d{3}|\d{4,8})(?![a-z\d_*]|[-.,:\/]\d| \d{3}|\s*(?:원|년|월|일|시|분|won|krw|руб))/gi;
+
+// Codes with letters, as ABCD-12EF or 7KQ2XW, which only mails use: capitals, with a digit in them.
+const LETTERS = /(?<![\w-])(?=[A-Z-]*\d)(?=[\d-]*[A-Z])([A-Z\d]{3,4}-[A-Z\d]{3,4}|[A-Z\d]{6,8})(?![\w-])/g;
+const NAMED = /(?:sign[- ]?in|log[- ]?in|verification|confirmation|security|access) code|code to (?:sign|log|verify|confirm)|인증\s*(?:번호|코드)|код\S* (?:подтвержд|вход|для вход)/i;   // letters also spell promo codes
+const YEAR = /^20\d\d$/;     // a mail's date or its © line
+
+// The code in a message, or null. Of several numbers, the one nearest to the word that names it.
+function findCode(text, { pattern = NUMBER, years = true } = {}) {
+  if (!text || NOT_LOGIN.test(text)) return null;
+  const words = [...text.matchAll(WORDS)].map((m) => [m.index, m.index + m[0].length]);
+  let best = null;
+  for (const m of text.matchAll(pattern)) {
+    if (!years && YEAR.test(m[1])) continue;
+    const start = m.index, end = start + m[0].length;
+    for (const [from, to] of words) {
+      const gap = start >= to ? start - to : from - end;
+      if (gap <= 80 && (!best || gap < best.gap)) best = { gap, code: pattern === LETTERS ? m[1] : m[1].replace(/\D/g, '') };
+    }
+  }
+  return best && best.code;
+}
+
+const $ = (id) => document.getElementById(id);
+let code = '', timer = null, hovered = false;
+
+function draw(message, found) {
+  code = found;
+  $('code').textContent = /^\d{6}$/.test(found) ? `${found.slice(0, 3)} ${found.slice(3)}` : found;
+  $('from').textContent = message.name;
+}
+
+function hide() {
+  clearTimeout(timer);
+  gizmate.hide();
+}
+
+function hideLater() {
+  clearTimeout(timer);
+  timer = setTimeout(() => { if (!hovered) hide() }, STAY);
+}
+
+$('card').onclick = async () => {
+  try {
+    await gizmate.clipboard.write(code);
+    hide();
+    gizmate.toast('Code copied');
+  } catch (e) { gizmate.toast(`Could not copy: ${e.message || e}`) }
+};
+$('close').onclick = (e) => { e.stopPropagation(); hide() };
+$('card').onmouseenter = () => { hovered = true };
+$('card').onmouseleave = () => { hovered = false; hideLater() };
+
+// --- Messages ---
+const messages = {
+  fresh: 3 * 60e3,         // an older one (the Mac was asleep) is not shown: its code has likely expired
+  journal: async () => '~/Library/Messages/chat.db-wal',
+  read: async () => (await gizmate.imessage.chats({ limit: 10 })).map((c) => ({ ...c.last, name: c.name })).filter((m) => m.id),
+  code: async (m) => m.mine ? null : findCode(m.text),
+};
+
+// --- Mail ---
+let mailFolder = null;     // ~/Library/Mail/V10: the number grows with macOS
+const mail = {
+  fresh: 10 * 60e3,        // Mail may take minutes to fetch, and mailed codes live longer
+  journal: async () => {
+    mailFolder ??= (await gizmate.fs.list('~/Library/Mail')).filter((f) => /^V\d+$/.test(f.name))
+      .sort((a, b) => b.name.slice(1) - a.name.slice(1))[0]?.path;
+    return mailFolder && `${mailFolder}/MailData/Envelope Index-wal`;
+  },
+  read: async () => {
+    const r = await gizmate.exec('sqlite3 -readonly -json "$1" "$2"', { readOnly: true, private: true, timeout: 10, args: [`${mailFolder}/MailData/Envelope Index`,
+      `SELECT m.ROWID AS id, m.date_received * 1000 AS time, s.subject AS subject, coalesce(nullif(a.comment, ''), a.address, '') AS name
+       FROM messages m JOIN subjects s ON s.ROWID = m.subject LEFT JOIN addresses a ON a.ROWID = m.sender ORDER BY m.ROWID DESC LIMIT 10`] });
+    if (r.code) throw new Error(`Mail: ${r.stderr.trim()}`);
+    return JSON.parse(r.stdout || '[]');
+  },
+  code: async (m) => {
+    // The body is a file of its own, saved a moment after the mail is listed.
+    for (let i = 0; i < 10; i++) {
+      const r = await gizmate.exec('f=$(find "$1" -name "$2.emlx" -o -name "$2.partial.emlx" | head -1); [ -n "$f" ] && head -c 400000 "$f" | base64',
+        { readOnly: true, private: true, timeout: 20, args: [mailFolder, String(m.id)] });
+      if (r.stdout.trim()) return mailCode(m.subject, mailText(atob(r.stdout.replace(/\s/g, ''))));
+      await new Promise((done) => setTimeout(done, 1500));
+    }
+    return mailCode(m.subject, '');
+  },
+};
+
+// Mail is full of numbers near the word "code" (a postcode, an order), so there it takes a mail that is about signing in.
+const SIGN_IN = /인증|일회용|보안\s*코드|로그인|verif|one[- ]time|passcode|\bOTP\b|(?:security|login|log-in|sign[- ]?in|access|confirmation|authentication|your|temporary) code|code (?:is|to|below)|sign(?:ing)? in|log(?:ging)? in|код\S* (?:подтвержд|восстановл|доступ|вход|для)|одноразов|验证码|驗證碼|認証|確認コード/i;
+function mailCode(subject, body) {
+  body = body.slice(0, 4000);   // the code is at the top; the footer has the address and the phone
+  if (!SIGN_IN.test(`${subject}\n${body}`)) return null;
+  for (const pattern of NAMED.test(`${subject}\n${body}`) ? [NUMBER, LETTERS] : [NUMBER]) for (const text of [subject, body]) {
+    const code = findCode(text, { pattern, years: false });
+    if (code) return code;
+  }
+  return null;
+}
+
+// The words of a mail file, given as a string of bytes: its text parts, decoded, with the HTML taken off.
+function mailText(raw) {
+  raw = raw.replace(/^\d+\s*\n/, '');   // Mail's own first line: the length
+  const cut = raw.search(/\r?\n\r?\n/), head = raw.slice(0, cut).replace(/\r?\n[ \t]+/g, ' ');
+  let body = raw.slice(cut).replace(/^\s+/, '');
+  const type = (head.match(/^content-type:\s*(.*)$/im) || [])[1] || 'text/plain';
+  const param = (name) => (type.match(new RegExp(`${name}\\s*=\\s*(?:"([^"]+)"|([^\\s;]+))`, 'i')) || []).slice(1).find(Boolean);
+  if (/^multipart\//i.test(type)) return body.split(`--${param('boundary')}`).slice(1, -1).map((part) => mailText(part.replace(/^\r?\n/, ''))).join('\n');
+  if (!/^text\/(plain|html)/i.test(type)) return '';
+  const encoding = (head.match(/^content-transfer-encoding:\s*(\S+)/im) || [])[1]?.toLowerCase();
+  if (encoding === 'base64') try { const clean = body.replace(/[^A-Za-z0-9+/]/g, ''); body = atob(clean.slice(0, clean.length - clean.length % 4)) } catch { return '' }
+  if (encoding === 'quoted-printable') body = body.replace(/=\r?\n/g, '').replace(/=([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+  let text;
+  const bytes = Uint8Array.from(body, (c) => c.charCodeAt(0));
+  try { text = new TextDecoder(param('charset') || 'utf-8').decode(bytes) } catch { text = new TextDecoder().decode(bytes) }
+  if (!/^text\/html/i.test(type)) return text;
+  return text.replace(/<(style|script|head|title)\b[\s\S]*?<\/\1>|<!--[\s\S]*?-->/gi, ' ').replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;|&zwnj;|&#8203;|&#847;/gi, ' ').replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/\s+/g, ' ');
+}
+
+// --- What comes ---
+let shown = { code: '', at: 0 };
+
+async function check(source) {
+  if (source.busy || Date.now() < (source.retry || 0)) return;
+  source.busy = true;
+  try {
+    const path = await source.journal();
+    if (!path) { source.retry = Date.now() + 10 * 60e3; return }   // no Mail on this Mac
+    const now = await gizmate.fs.stat(path);
+    const mark = now ? `${now.modified}:${now.size}` : 'none';
+    if (source.seen !== undefined && mark === source.journalMark) return;
+    const last = await source.read();
+    source.journalMark = mark;   // only after a read that worked, so a failed one is tried again
+    source.failed = '';
+    const before = source.seen;   // the newest one already looked at; none yet: this first read shows nothing
+    source.seen = Math.max(before ?? 0, ...last.map((m) => m.id));
+    if (before === undefined) return;
+    for (const m of last.filter((m) => m.id > before && Date.now() - m.time < source.fresh).sort((a, b) => b.id - a.id)) {
+      const found = await source.code(m);
+      if (!found || (found === shown.code && Date.now() - shown.at < 10 * 60e3)) continue;   // the same code again, by mail too
+      shown = { code: found, at: Date.now() };
+      draw(m, found);
+      // private: a code stays out of screen sharing and recordings.
+      await gizmate.show({ at: 'top', private: true });
+      hideLater();
+      break;
+    }
+  } catch (e) {
+    const why = String(e.message || e);
+    // Once, not every try, and only here: without Full Disk Access it waits quietly, so a first launch asks for nothing.
+    if (why !== source.failed) console.log(why);
+    source.failed = why;
+    source.retry = Date.now() + 30e3;
+  } finally { source.busy = false }
+}
+
+const sources = [messages, mail];
+sources.forEach(check);
+setInterval(() => sources.forEach(check), 1000);
+</script>

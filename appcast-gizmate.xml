@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+    <channel>
+        <title>Gizmate Updates</title>
+        <link>https://github.com/ChoiVadim/gizmate</link>
+        <description>Gizmate application updates</description>
+        <language>en</language>
+        <!--
+            New <item> entries are appended by Scripts/release.sh.
+            Each release item must include a sparkle:edSignature attribute
+            generated via sign_update so installers will accept the update.
+        -->
+        <item>
+            <title>Version 0.4.2</title>
+            <pubDate>Tue, 22 Dec 2026 04:08:57 +0000</pubDate>
+            <sparkle:version>8</sparkle:version>
+            <sparkle:shortVersionString>0.4.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure
+                url="https://github.com/ChoiVadim/gizmate/releases/download/gizmate-v0.4.2/Gizmate-0.4.2.dmg"
+                type="application/octet-stream"
+                sparkle:edSignature="sP8GIarNIUem5zs5U/4TMm/Lvir9HRR2o/g2IxvbTgXEiL97X2xsEQXf7AcHmma0bvg6NQ8I4SMMYJenxB4WAQ==" length="40845404" />
+        </item>
+    </channel>
+</rss>

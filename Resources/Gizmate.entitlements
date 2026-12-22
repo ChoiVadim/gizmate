@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!--
+        Gizmate is ad-hoc signed for personal/dev distribution. With hardened
+        runtime enabled (required by Sparkle 2), library validation rejects
+        Sparkle.framework because ad-hoc signatures have no Team Identifier
+        to match. Disabling library validation allows the framework to load
+        while keeping the rest of the runtime hardening.
+    -->
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+    <!--
+        Hardened runtime blocks microphone access unless the app is entitled to
+        it. Live Translation captures the mic via AVAudioEngine, so without this
+        AVCaptureDevice.requestAccess fails silently (no system prompt, app never
+        appears in Privacy ▸ Microphone). System audio uses ScreenCaptureKit,
+        which is TCC-gated (NSScreenCaptureUsageDescription), not an entitlement.
+    -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+    <!--
+        Hardened runtime blocks outgoing Apple events without this. Gizmate
+        sends two: `FinderSelection` asks Finder what is selected, and a file
+        card's "Get Info" asks it to open an information window — the only way
+        to open one, since no framework does. `NSAppleEventsUsageDescription`
+        in Info.plist is the other half; this entitlement is what lets the
+        event leave the process at all, so the TCC prompt can even happen.
+    -->
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
+    <!--
+        The rest of what gizmos reach through window.gizmate: the camera
+        (getUserMedia in a gizmo page), Calendar and Reminders, and Contacts.
+        Hardened runtime blocks each without its entitlement, silently, as it
+        did the microphone in 0.11.0; the Info.plist usage string is the other half.
+    -->
+    <key>com.apple.security.device.camera</key>
+    <true/>
+    <key>com.apple.security.personal-information.calendars</key>
+    <true/>
+    <key>com.apple.security.personal-information.addressbook</key>
+    <true/>
+</dict>
+</plist>

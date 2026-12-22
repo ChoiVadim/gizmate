@@ -1,0 +1,13 @@
+{
+  "name": "Color Picker",
+  "description": "Pick a color anywhere on the screen and copy it as HEX, RGB or HSL.",
+  "icon": "eyedropper",
+  "place": "ring",
+  "window": false,
+  "size": [340, 180],
+  "options": [
+    { "label": "HEX", "icon": "number" },
+    { "label": "RGB", "icon": "slider.horizontal.3" },
+    { "label": "HSL", "icon": "circle.lefthalf.filled" }
+  ]
+}

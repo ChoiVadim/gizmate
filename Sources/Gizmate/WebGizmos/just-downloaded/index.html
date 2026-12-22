@@ -1,0 +1,113 @@
+<style>
+  body { overflow: hidden; }
+  #card { height: calc(100vh - 24px); gap: 10px; }
+  #card > [data-symbol] { font-size: 20px; }
+  #card .grow { min-width: 0; }
+  #file { cursor: grab; }
+  #thumb { width: 40px; height: 40px; object-fit: contain; }
+</style>
+<div class="row" id="card">
+  <div class="row grow" id="file" title="Drag it out, or click for a look">
+    <img id="thumb" alt="">
+    <div class="grow">
+      <div class="headline truncate" id="name"></div>
+      <div class="subheadline secondary truncate" id="detail"></div>
+    </div>
+  </div>
+  <button class="primary" id="open">Open</button>
+  <button class="plain" id="move" title="Move to…"><span data-symbol="folder"></span></button>
+  <button class="plain" id="close" title="Close"><span data-symbol="xmark"></span></button>
+</div>
+
+<script>
+// A file that finished downloading into ~/Downloads (a browser, AirDrop, Telegram) shows at the bottom right.
+// macOS marks what came from outside with a quarantine note naming the app that brought it. A file without one
+// (a script's, a build's) is not announced, nor is one an editor saved. Disk images are DMG Installer's.
+const FOLDER = '~/Downloads';
+const STAY = 20e3;
+const UNFINISHED = /\.(crdownload|download|part|partial|opdownload|tmp|aria2)$/i;
+const NOT_OURS = /\.(dmg|iso)$/i;
+const EDITORS = /^(Preview|TextEdit|QuickTime Player)$/;
+
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+let known = null;            // every path already seen; null until the first look, which announces nothing
+let items = [];              // what the card shows, the newest first: a burst is one card
+let timer = null, held = false, up = false;
+
+const size = (bytes) => bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(2)} GB`;
+const FROM = { sharingd: 'AirDrop' };
+
+function draw() {
+  const [first] = items;
+  if (!first) return;
+  const many = items.length > 1;
+  $('thumb').src = gizmate.thumbnail(first.path, 80);
+  $('name').textContent = many ? `${items.length} files` : first.name;
+  $('detail').textContent = many ? items.map((f) => f.name).join(', ') : [size(first.size), FROM[first.from] || first.from].filter(Boolean).join(' · ');
+  $('open').textContent = many ? 'Show' : 'Open';
+  $('file').dataset.dragFiles = JSON.stringify(items.map((f) => f.path));
+}
+
+function hide() { clearTimeout(timer); up = false; items = []; gizmate.hide() }
+function hideLater() { clearTimeout(timer); timer = setTimeout(() => { if (!held) hide() }, STAY) }
+
+/** The app that brought the file, or null when it did not come from outside. */
+async function source(path) {
+  const r = await gizmate.exec('xattr -p com.apple.quarantine "$1"', { args: [path], readOnly: true, timeout: 5 });
+  return r.code ? null : (r.stdout.trim().split(';')[2] || '');
+}
+
+async function arrived(file) {
+  // Some apps write straight into the final name: wait until it stops growing.
+  let last = -1, now = file;
+  while (now && (now.size !== last || !now.size)) {
+    if (now.size === last && Date.now() - file.at > 60e3) return;   // empty, and staying so
+    last = now.size;
+    await sleep(1000);
+    now = await gizmate.fs.stat(file.path);
+  }
+  if (!now) return;                                                 // renamed or moved meanwhile
+  const from = await source(file.path);
+  if (from === null || EDITORS.test(from)) return;
+  items = [{ path: file.path, name: file.name, size: now.size, from }, ...(up ? items : [])];
+  draw();
+  if (!up) { up = true; await gizmate.show({ at: 'bottomRight' }) }
+  hideLater();
+}
+
+async function look() {
+  const files = (await gizmate.fs.list(FOLDER)).filter((f) => !f.isDirectory && !f.name.startsWith('.') && !UNFINISHED.test(f.name));
+  const before = known;
+  known = new Set(files.map((f) => f.path));
+  if (!before) return;
+  for (const f of files) if (!before.has(f.path) && !NOT_OURS.test(f.name)) arrived({ ...f, at: Date.now() }).catch((e) => console.error(e.message || e));
+}
+
+$('file').onclick = () => gizmate.quickLook(items.map((f) => f.path));
+$('open').onclick = async () => {
+  try {
+    await (items.length > 1 ? gizmate.reveal(items[0].path) : gizmate.open(items[0].path));
+    hide();
+  } catch (e) { gizmate.toast(`Could not open it: ${e.message || e}`) }
+};
+$('move').onclick = async () => {
+  held = true;
+  const paths = items.map((f) => f.path);
+  try {
+    const [folder] = await gizmate.pickFiles({ folders: true, files: false, prompt: 'Move' });
+    if (!folder) return;
+    await gizmate.fs.put(paths, folder);
+    hide();
+    gizmate.toast(`Moved to ${folder.replace(/\/+$/, '').split('/').pop()}`);
+  } catch (e) { gizmate.toast(`Could not move it: ${e.message || e}`) }
+  finally { held = false; if (up) hideLater() }
+};
+$('close').onclick = hide;
+$('card').onmouseenter = () => { held = true };
+$('card').onmouseleave = () => { held = false; if (up) hideLater() };
+
+const again = () => look().catch((e) => console.error(e.message || e));
+again();
+gizmate.watch(FOLDER, again);
+</script>

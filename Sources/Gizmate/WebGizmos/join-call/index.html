@@ -1,0 +1,82 @@
+<style>
+  body { overflow: hidden; }
+  #card { height: calc(100vh - 24px); gap: 10px; }
+  #card > [data-symbol] { font-size: 20px; }
+  #card .grow { min-width: 0; }
+</style>
+<div class="row" id="card">
+  <span data-symbol="video"></span>
+  <div class="grow">
+    <div class="title truncate" id="title"></div>
+    <div class="subheadline secondary truncate numeric" id="when"></div>
+  </div>
+  <button class="primary" id="join">Join</button>
+  <button class="plain" id="close" title="Close"><span data-symbol="xmark"></span></button>
+</div>
+
+<script>
+// A minute before a meeting that has a call link, a card shows at the top of the screen; Join opens the call.
+// Meetings come from the Mac's Calendar. All-day and declined ones, and ones with no link, are left alone.
+const EARLY = 60e3;        // how long before the start the card shows
+const LATE = 5 * 60e3;     // and how long after it the card still waits
+
+const $ = (id) => document.getElementById(id);
+const key = (e) => `${e.id}:${e.start}`;   // a repeating meeting has one id for every day
+let events = [], current = null, failed = '';
+let done = JSON.parse(localStorage.getItem('done') || '[]');   // joined or closed: never shown again, after a reload too
+
+const link = (e) => e.meeting || (e.location || '').match(/https?:\/\/\S+/i)?.[0] || null;
+
+function due(now) {
+  return events.filter((e) => !e.allDay && e.status !== 'declined' && link(e) && !done.includes(key(e))
+    && now >= e.start - EARLY && now < Math.min(e.start + LATE, e.end)).sort((a, b) => b.start - a.start)[0] || null;
+}
+
+function when(e, now) {
+  const seconds = Math.ceil((e.start - now) / 1000);
+  if (seconds > 0) return `Starts in ${seconds} sec`;
+  const minutes = Math.floor(-seconds / 60);
+  return minutes ? `Started ${minutes} min ago` : 'Starting now';
+}
+
+function tick() {
+  const now = Date.now(), next = due(now);
+  if (next) { $('title').textContent = next.title || 'Meeting'; $('when').textContent = when(next, now) }
+  const before = current;
+  current = next;
+  if (next && (!before || key(before) !== key(next))) gizmate.show({ at: 'top' });
+  if (!next && before) gizmate.hide();
+}
+
+function finish() {
+  if (!current) return;
+  done = [...done, key(current)].slice(-50);
+  try { localStorage.setItem('done', JSON.stringify(done)) } catch {}
+  tick();
+}
+
+$('join').onclick = async () => {
+  if (!current) return;
+  try { await gizmate.open(link(current)); finish() }
+  catch (e) { gizmate.toast(`Could not open the call: ${e.message || e}`) }
+};
+$('close').onclick = finish;
+
+async function refresh() {
+  try {
+    const now = Date.now();
+    events = await gizmate.calendar.events({ from: now - LATE, to: now + 60 * 60e3 });
+    failed = '';
+  } catch (e) {
+    const why = String(e.message || e);
+    if (why !== failed) console.log(why);
+    failed = why;
+  }
+  tick();
+}
+
+refresh();
+setInterval(refresh, 30e3);
+setInterval(tick, 1000);
+gizmate.system.on(['wake', 'unlock'], refresh);
+</script>
