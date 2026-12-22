@@ -366,5 +366,4 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         screenRecordingTrustTimer = nil
     }
 
-    var lastAccessibilitySelectionPromptAt: Date?
 }

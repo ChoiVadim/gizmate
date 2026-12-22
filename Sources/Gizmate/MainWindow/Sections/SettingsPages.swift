@@ -82,8 +82,11 @@ struct ShortcutsPage: View {
     }
 
     private func row(_ action: GlobalShortcutAction, title: String) -> some View {
-        LabeledContent(title) {
-            ShortcutButton(key: bridge.settings.shortcut(for: action).displayString) { bridge.perform(.recordShortcut(action)) }
+        LabeledContent {
+            ShortcutButton(key: bridge.settings.shortcut(for: action).label) { bridge.perform(.recordShortcut(action)) }
+        } label: {
+            Text(title)
+            if action == .quickMenu, bridge.settings.shortcut(for: action) != GlobalShortcutAction.ringAlias { Text("⌃⌥O always opens it too.") }
         }
     }
 }

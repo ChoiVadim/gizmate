@@ -38,7 +38,11 @@ struct ToolsPage: View {
         let words = query.trimmingCharacters(in: .whitespaces)
         return library.gizmos.values
             .filter { kind.holds($0) && (words.isEmpty || [$0.name, $0.id, $0.summary].contains { $0.localizedCaseInsensitiveContains(words) }) }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            // The ones in use first: by name alone the page opened on nine dimmed tools that were off.
+            .sorted { a, b in
+                let (x, y) = (library.isOn(a), library.isOn(b))
+                return x != y ? x : a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+            }
     }
 
     var body: some View {

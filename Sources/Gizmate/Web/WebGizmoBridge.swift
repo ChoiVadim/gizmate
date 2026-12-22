@@ -245,6 +245,11 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             }
             } catch where ScreenshotTranslationError.isCancellation(error) || error is CancellationError {
                 return NSNull() // the person pressed Esc
+            } catch where !CGPreflightScreenCaptureAccess() {
+                // A card with the button to it, not a line that is gone before it is read. To the page it is an Esc.
+                _ = await interactive({ await app.offerPermission(.screenRecording, title: "Let \(instance.gizmo.name) see your screen?",
+                    message: "It takes a picture only when you press it. macOS asks you to allow that once, then to reopen Gizmate.") })
+                return NSNull()
             }
 
         case "ask":

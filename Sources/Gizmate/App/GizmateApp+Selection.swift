@@ -130,19 +130,8 @@ extension GizmateApp {
 
     private func handleMouseUp(_ event: NSEvent) {
         guard accessibilityIsTrusted() else {
-            // Reading the highlighted text needs Accessibility, so without it a
-            // drag-select would silently do nothing. When the user clearly made
-            // a selection gesture, surface the permission request — throttled so
-            // we never spam System Settings on repeated drags / stray gestures.
-            if selectionDisplayMode != .off,
-               isDragSelectionGesture(event, upLocation: NSEvent.mouseLocation),
-               NSWorkspace.shared.frontmostApplication?.bundleIdentifier != Bundle.main.bundleIdentifier {
-                let now = Date()
-                if lastAccessibilitySelectionPromptAt.map({ now.timeIntervalSince($0) > 15 }) ?? true {
-                    lastAccessibilitySelectionPromptAt = now
-                    requestAccessibilityPermissionInteractively()
-                }
-            }
+            // Nothing opens by itself: someone who chose Set Up Later had System Settings come up, and the screen
+            // dim, on every drag over text in any app. The tool they press says what it needs (`WebGizmos.press`).
             return
         }
 

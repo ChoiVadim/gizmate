@@ -46,6 +46,10 @@ in CLAUDE.md.
   window beside it that says each step in turn and finishes by itself.
   A key is the second way, never the first. A gizmo gets
   it all from `ui.connect` and `mcp.connect` (2026-12-22).
+- A permission is asked for in one card, on the press of the tool that needs it,
+  with the button to it. Never "Select some text first" when macOS is what keeps
+  the text away, never a line that goes by itself, and nothing opens because the
+  person dragged over text (2026-12-22).
 - Nothing asks at launch. A tool reaches for a service, a login or the Keychain
   once the person has opened it and seen why, never because its page loaded
   (`telegram.start` waits for that by itself; 2026-12-22).

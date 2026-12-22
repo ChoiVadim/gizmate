@@ -74,7 +74,7 @@ function draw(message) {
   $('source').firstElementChild.dataset.symbol = state.source === 'system' ? 'speaker.wave.2' : 'mic';
   const log = $('log'), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   log.innerHTML = state.rows.length ? state.rows.map((r) => r.source ? (showOriginal ? `<div class="src subheadline secondary">${esc(r.source)}</div>` : '')
-    : `<div class="tr">${esc(r.translation)}</div>`).join('') : '<div class="secondary" style="padding:8px 0">Listening for speech…</div>';
+    : `<div class="tr">${esc(r.translation)}</div>`).join('') : `<div class="secondary" style="padding:8px 0">${running() ? 'Listening for speech…' : 'Not listening yet.'}</div>`;
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
 

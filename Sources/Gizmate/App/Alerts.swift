@@ -3,9 +3,24 @@ import ApplicationServices
 import Foundation
 
 @MainActor
+/// A card stands over someone else's app, and its button takes the first click there.
+private final class FirstClickButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 private final class GizmateModalPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    /// Return is the first button and Esc the other, as in any macOS alert. By key code: the layout may be Russian or Korean.
+    var onKey: ((_ accepts: Bool) -> Void)?
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, let onKey {
+            if [36, 76].contains(event.keyCode) { return onKey(true) }
+            if event.keyCode == 53 { return onKey(false) }
+        }
+        super.sendEvent(event)
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         EditKeyEquivalent.perform(event, in: self) || super.performKeyEquivalent(with: event)
@@ -47,7 +62,8 @@ final class GizmateAlertController: NSWindowController, NSWindowDelegate {
         )
         let panel = GizmateModalPanel(
             contentRect: NSRect(origin: .zero, size: windowSize),
-            styleMask: [.borderless],
+            // Its keys and its first click work over another app: macOS seldom lets Gizmate come to the front by itself.
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
@@ -64,6 +80,9 @@ final class GizmateAlertController: NSWindowController, NSWindowDelegate {
 
         super.init(window: panel)
         panel.delegate = self
+        panel.onKey = { [weak self] accepts in
+            self?.close(with: accepts ? .alertFirstButtonReturn : .alertSecondButtonReturn)
+        }
         buildUI(
             in: panel,
             windowSize: windowSize,
@@ -220,7 +239,7 @@ final class GizmateAlertController: NSWindowController, NSWindowDelegate {
     }
 
     private func makeButton(title: String, action: Selector) -> NSButton {
-        let button = NSButton(title: title, target: self, action: action)
+        let button = FirstClickButton(title: title, target: self, action: action)
         button.translatesAutoresizingMaskIntoConstraints = false
         button.bezelStyle = .rounded
         button.controlSize = .regular
@@ -236,6 +255,9 @@ final class GizmateAlertController: NSWindowController, NSWindowDelegate {
     @objc private func secondaryTapped() {
         close(with: .alertSecondButtonReturn)
     }
+
+    /// Taken away unanswered: what it asked about is no longer what the person is doing.
+    func dismiss() { close(with: .cancel) }
 
     private func close(with response: NSApplication.ModalResponse) {
         finish(response)

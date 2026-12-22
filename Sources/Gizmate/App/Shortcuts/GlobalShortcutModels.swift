@@ -281,6 +281,9 @@ struct GlobalShortcut: Codable, Equatable {
         return result
     }
 
+    /// `displayString` in the words of a page: a mouse has a middle button, not a third one.
+    var label: String { displayString == "Mouse 3" ? "Middle Click" : displayString }
+
     var displayString: String {
         let modifierGlyphs = Self.modifierGlyphs(for: modifiers)
         switch kind {

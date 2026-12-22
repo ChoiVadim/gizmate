@@ -188,6 +188,10 @@ final class WebGizmos: ObservableObject {
         let armed = armedText.isEmpty ? (app.translateButtonController?.selectedText ?? "") : armedText
         Task { @MainActor in
             let selection = armed.isEmpty && gizmo.readsSelection ? await self.readSelectionNow() : armed
+            // Text can be selected and Gizmate not allowed to read it: "Select some text first" was not true.
+            if selection.isEmpty, files.isEmpty, gizmo.readsSelection, !gizmo.resident, !app.accessibilityIsTrusted(),
+               await app.offerPermission(.accessibility, title: "Let \(gizmo.name) read your selection?",
+                                         message: "It works on the text you select. macOS asks you to allow that once, for Gizmate.") != false { return }
             if gizmo.resident, let instance = self.live[gizmo.id] {
                 instance.source = source
                 instance.selection = selection

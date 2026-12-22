@@ -424,15 +424,11 @@ private struct FauxSettingsRow: View {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(iconColor)
                 .frame(width: 26, height: 26)
-                .overlay(
-                    Group {
-                        if highlighted {
-                            Text("⌘")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                    }
-                )
+                .opacity(highlighted ? 0 : 1)
+                .overlay {
+                    // The icon the person will look for in System Settings.
+                    if highlighted, let icon = BrandMark.appIcon { Image(nsImage: icon).resizable().interpolation(.high).frame(width: 32, height: 32) }
+                }
 
             Text(name)
                 .font(.system(size: 13, weight: .semibold))

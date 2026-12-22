@@ -32,3 +32,23 @@ final class GizmateAlertVisibilityTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(card.window).hidesOnDeactivate)
     }
 }
+
+@MainActor
+final class GizmateAlertPressTests: XCTestCase {
+    /// The middle of a button is the button, not the glass around it.
+    func testAPressLandsOnTheButton() throws {
+        let card = GizmateAlertController(title: "Title", message: "A message that says what is asked, on more than one line of the card.",
+                                          primaryButtonTitle: "Go", secondaryButtonTitle: "Not Now")
+        let root = try XCTUnwrap(card.window?.contentView)
+        root.layoutSubtreeIfNeeded()
+        func buttons(_ v: NSView) -> [NSButton] { v.subviews.flatMap { [$0 as? NSButton].compactMap { $0 } + buttons($0) } }
+        let all = buttons(root)
+        XCTAssertEqual(all.count, 2)
+        for button in all {
+            let middle = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: root.superview)
+            let hit = root.hitTest(middle)
+            XCTAssertTrue(hit === button || hit?.isDescendant(of: button) == true, "\(button.title): \(String(describing: hit))")
+            XCTAssertTrue(button.acceptsFirstMouse(for: nil))
+        }
+    }
+}

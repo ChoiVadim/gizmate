@@ -46,8 +46,9 @@ struct RingPage: View {
     }
 
     private var header: some View {
-        let key = bridge.settings.shortcut(for: .quickMenu).displayString
-        let opener = key == "Mouse 3" ? "A middle click" : key
+        let key = bridge.settings.shortcut(for: .quickMenu)
+        // ⌃⌥O always opens it too: a trackpad has no middle button.
+        let opener = key == GlobalShortcutAction.ringAlias ? "⌃⌥O" : key.label == "Middle Click" ? "⌃⌥O or a middle click" : "⌃⌥O or \(key.label)"
         return PageHeader(title: "Ring", subtitle: "\(opener) opens it anywhere. Click a slot to change it, drag a button to move it.") {
             SecondaryButton(title: "Restore Defaults", action: reset)
         }

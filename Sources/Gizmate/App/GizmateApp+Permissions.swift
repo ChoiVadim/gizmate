@@ -21,6 +21,24 @@ extension GizmateApp {
         AXIsProcessTrusted()
     }
 
+    /// A tool the person just pressed cannot work without a permission: said in one card, with the button to it.
+    /// Only on their press. True when they went to allow it, nil when another tool's card took its place.
+    @MainActor
+    func offerPermission(_ permission: MacPermission, title: String, message: String) async -> Bool? {
+        // The next tool pressed is the one being asked about: a card left open spoke of the last one.
+        Self.permissionCard?.dismiss()
+        let card = GizmateAlertController(title: title, message: message, primaryButtonTitle: "Allow…", secondaryButtonTitle: "Not Now")
+        Self.permissionCard = card
+        let answer = await card.present()
+        if Self.permissionCard === card { Self.permissionCard = nil }
+        guard answer != .cancel else { return nil }
+        guard answer == .alertFirstButtonReturn else { return false }
+        if permission == .accessibility { requestAccessibilityPermissionInteractively() } else { await permission.request() }
+        return true
+    }
+
+    private static var permissionCard: GizmateAlertController?
+
     /// Point-of-use Accessibility request (selection / reply shortcuts). The
     /// launch-time `requestAccessibilityPermissionIfNeeded` (prompt:false)
     /// already registers Gizmate in the Accessibility list — and macOS only ever
