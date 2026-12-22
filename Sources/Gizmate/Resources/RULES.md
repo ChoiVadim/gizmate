@@ -132,7 +132,9 @@ in CLAUDE.md.
   DaisyDisk's do (2026-12-22).
 - A picture of a tool shown to people (a README, a page, a post) puts its
   glass over a colourful gradient, as a wallpaper is, so the Liquid Glass shows.
-  Never over a flat colour (2026-12-17).
+  Never over a flat colour (2026-12-17). The gradient is one calm horizon, dark
+  to a thin warm light, with fine film grain: several bright blobs of colour
+  look like AI slop (2026-12-22).
 
 ## Building
 
