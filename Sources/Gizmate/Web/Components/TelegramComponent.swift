@@ -10,7 +10,7 @@ enum TelegramComponent: WebGizmoComponent {
 
     static let js = """
         telegram: {
-          start: () => post('telegram.start'),
+          start: (options) => post('telegram.start', options || {}),
           send: (request) => post('telegram.send', { request }),
           on: (fn) => sub('telegram', fn),
         },
@@ -18,7 +18,9 @@ enum TelegramComponent: WebGizmoComponent {
 
     static let docs = """
     // Telegram: the person's own account through TDLib (Telegram's client library), one session shared by every gizmo
-    telegram.start(): Promise<authorizationState>   // once per load; Gizmate's own Telegram app is built in. Resolves with TDLib's
+    telegram.start({ ifSignedIn }?): Promise<authorizationState>   // once per load; Gizmate's own Telegram app is built in. Until the
+        // person has signed in once, it waits for them to open your gizmo: nothing reaches Telegram at launch. With ifSignedIn it
+        // resolves null instead of waiting, for a gizmo with other things to show and its own Telegram button. Resolves with TDLib's
         // authorizationState. Sign-in: WaitPhoneNumber → requestQrCodeAuthentication {other_user_ids: []} gives
         // WaitOtherDeviceConfirmation {link}, a QR code (image.qr) to scan in Telegram › Settings › Devices; or
         // setAuthenticationPhoneNumber {phone_number} → WaitCode → checkAuthenticationCode {code}. Either may end at
@@ -32,9 +34,28 @@ enum TelegramComponent: WebGizmoComponent {
         // 'updateFile' | 'updateSavedMessagesTopic' ...}
     """
 
+    /// Left in the session's folder by a sign-in, so it goes with the folder and on signing out.
+    nonisolated static var folder: URL { GizmatePaths.root.appending(path: "telegram", directoryHint: .isDirectory) }
+    nonisolated static var signedIn: Bool { FileManager.default.fileExists(atPath: folder.appending(path: "signed-in").path) }
+
+    nonisolated static func heard(_ state: String) {
+        let mark = folder.appending(path: "signed-in")
+        switch state {
+        case "authorizationStateReady": try? Data().write(to: mark)
+        case "authorizationStateLoggingOut", "authorizationStateWaitPhoneNumber": try? FileManager.default.removeItem(at: mark)
+        default: break
+        }
+    }
+
     static func call(_ call: WebGizmoCall) async throws -> Any? {
         switch call.name {
         case "start":
+            // A page loads at launch with nobody looking. Someone who never signed in had their Mac connect to
+            // Telegram, and ask for the Keychain, before they had opened anything (Vadim, 2026-12-22).
+            if call.instance.mode == .live, !signedIn {
+                if call.args["ifSignedIn"] as? Bool == true { return NSNull() }
+                try await call.instance.waitUntilOpened()
+            }
             // Off the main thread: under `swift run` this reads the Keychain, and each new build's signature
             // makes macOS ask the person first. Read on the main thread, all of Gizmate stood still until they answered.
             guard let app = await Task.detached(operation: { TDClient.builtInApp }).value else {
@@ -125,6 +146,7 @@ final class TDClient: @unchecked Sendable {
             }
             if object["@type"] as? String == "updateAuthorizationState",
                let state = (object["authorization_state"] as? [String: Any])?["@type"] as? String {
+                TelegramComponent.heard(state)
                 if state == "authorizationStateWaitTdlibParameters" { configure() }
                 // Logged out: TDLib closes the client; a fresh one waits for the next sign-in.
                 if state == "authorizationStateClosed" {
@@ -138,7 +160,7 @@ final class TDClient: @unchecked Sendable {
 
     private func configure() {
         guard let app = lock.withLock({ self.app }) else { return }
-        let dir = GizmatePaths.root.appending(path: "telegram", directoryHint: .isDirectory)
+        let dir = TelegramComponent.folder
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
         Task {
             do {

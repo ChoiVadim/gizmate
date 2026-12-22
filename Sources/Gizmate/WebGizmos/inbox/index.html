@@ -1132,7 +1132,7 @@ setInterval(() => { if (!document.hidden && !open && !away) read(Object.keys(REA
 
 (async () => {
   draw();
-  try { ready.telegram = (await gizmate.telegram.start())['@type'] === 'authorizationStateReady' } catch (_) { noTelegram = true }
+  try { ready.telegram = (await gizmate.telegram.start({ ifSignedIn: true }))?.['@type'] === 'authorizationStateReady' } catch (_) { noTelegram = true }
   if (!gizmate.imessage) noIMessage = true;   // a Gizmate from before Messages could be read
   else ready.imessage = await gizmate.imessage.chats({ limit: 1 }).then(() => true, () => false);
   // A preview makes no Composio calls: Telegram's and Messages' rows are real there, the rest arrive when the panel runs.

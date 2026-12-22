@@ -10,6 +10,28 @@ final class TelegramComponentTests: XCTestCase {
         XCTAssertTrue(String(cString: raw).contains("\"1.8.71\""), String(cString: raw))
     }
 
+    /// Launch loads every edge page. Nobody has signed in or opened one, so nothing may reach Telegram or the Keychain.
+    @MainActor
+    func testStartWaitsForThePersonToOpenTheTool() async throws {
+        try XCTSkipIf(TelegramComponent.signedIn, "this Mac is signed in to Telegram")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "telegram-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data(#"{"name": "Saved", "place": "left"}"#.utf8).write(to: folder.appending(path: "gizmo.json"))
+        try Data("<p>".utf8).write(to: folder.appending(path: "index.html"))
+        let page = WebGizmoInstance(gizmo: try WebGizmo.load(id: "saved", folder: folder), mode: .live, storage: [:])
+        defer { page.dispose() }
+
+        var passed = 0
+        let wait = Task { try await page.waitUntilOpened(); passed += 1 }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(passed, 0, "it went on with nobody looking")
+        page.emit("show", [:])
+        try await wait.value
+        XCTAssertEqual(passed, 1)
+        try await page.waitUntilOpened()   // opened once is enough
+    }
+
     /// The client loop end to end: start, TDLib asks for its parameters, gets them, and waits for a
     /// phone number. GIZMATE_LIVE_TDLIB=1 GIZMATE_DATA_ROOT=/tmp/gizmate-tdlib swift test --filter TelegramComponentTests
     func testLiveClientReachesPhoneStep() async throws {

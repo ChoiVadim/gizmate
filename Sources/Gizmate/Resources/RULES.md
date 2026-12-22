@@ -46,6 +46,9 @@ in CLAUDE.md.
   window beside it that says each step in turn and finishes by itself.
   A key is the second way, never the first. A gizmo gets
   it all from `ui.connect` and `mcp.connect` (2026-12-22).
+- Nothing asks at launch. A tool reaches for a service, a login or the Keychain
+  once the person has opened it and seen why, never because its page loaded
+  (`telegram.start` waits for that by itself; 2026-12-22).
 - A tool works or says what to do on a new Mac: no model, no login, no
   Homebrew, no uv. A gate with the button, never a command's error
   (`ui.unset`, `ui.uv`; 2026-12-22).

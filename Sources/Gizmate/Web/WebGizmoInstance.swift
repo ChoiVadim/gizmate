@@ -69,6 +69,20 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     /// The person opened or pressed it. A resident page loads at launch with nobody looking, so until
     /// then it may not put a window of Gizmate's in front of them (`MCPComponent.ensureKey`).
     private(set) lazy var opened = mode == .run
+    private var untilOpened: [CheckedContinuation<Void, Error>] = []
+
+    /// Returns once the person has opened it; at once for a page they already see (a desktop one, a run, a preview).
+    func waitUntilOpened() async throws {
+        if opened || mode != .live || gizmo.places.contains(.desktop) { return }
+        try await withCheckedThrowingContinuation { untilOpened.append($0) }
+    }
+
+    private func endWaits(_ result: Result<Void, Error>) {
+        let due = untilOpened
+        untilOpened = []
+        due.forEach { $0.resume(with: result) }
+    }
+
     var hearsClipboard: Bool { events.contains("clipboard") }
     var onClose: (() -> Void)?
     /// Bridge calls waiting on the person (a screen area, the capsule).
@@ -432,6 +446,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     /// left to end them: Keep Awake held the display awake past its time, Folder Hub added a
     /// watch (and a file descriptor) per save, and Tone Check held Return for a page that was gone.
     private func releasePageResources() {
+        endWaits(.failure(CancellationError()))
         if !events.isEmpty { events = [] }
         live?.stop()
         live = nil
@@ -489,7 +504,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     }
 
     func emit(_ event: String, _ data: [String: Any]) {
-        if event == "show" || event == "press" { opened = true }
+        if event == "show" || event == "press" { opened = true; endWaits(.success(())) }
         // A page still loading has nobody listening yet: a tool pressed in the first second of a launch hears it when it can.
         // Only what comes from outside: an answer to the page's own call has a page to hear it.
         if !ready, Self.awaited.contains(event), !events.contains(event) { return waiting.append((event, data)) }
