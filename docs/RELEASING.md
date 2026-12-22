@@ -7,28 +7,29 @@ The identifiers that must never change are in CLAUDE.md, "Names that stay".
 The release flow is fully scripted. Do **not** run individual steps manually unless debugging.
 
 ```sh
-# One-shot: bumps Info.plist, builds, signs, updates appcast, renames dmg.
-# Universal (arm64 + x86_64) by default; UNIVERSAL=0 builds for this Mac only.
-source .envrc.local   # DEVELOPER_ID and NOTARIZE_PROFILE; without them the DMG is ad-hoc signed
+source .envrc.local   # DEVELOPER_ID and NOTARIZE_PROFILE
 export SPARKLE_BIN="$PWD/.build/artifacts/sparkle/Sparkle/bin"
-bash Scripts/release.sh X.Y.Z
-
-# Then commit + tag + GitHub Release. Tag must be gizmate-vX.Y.Z (the appcast item's
-# enclosure URL is built as github.com/ChoiVadim/gizmate/releases/download/gizmate-vX.Y.Z/Gizmate-X.Y.Z.dmg).
-# Betas go up as pre-releases (`--prerelease`).
-git add Resources/Info.plist appcast-gizmate.xml
-git commit -m "Release Gizmate X.Y.Z"
-git tag gizmate-vX.Y.Z && git push origin main --tags
-GH_TOKEN=$(gh auth token -u ChoiVadim) gh release create gizmate-vX.Y.Z dist/Gizmate-X.Y.Z.dmg --prerelease --title "Gizmate X.Y.Z" --notes "Release notes here"
+bash Scripts/release.sh X.Y.Z             # checks, builds, signs, notarizes: about 15 minutes
+bash Scripts/publish.sh X.Y.Z notes.md    # checks the DMG and CI, then tag, GitHub release, and the feed last
 ```
 
 What `Scripts/release.sh` does, in order:
 
+0. Stops at once when something is missing: uncommitted changes, a commit not on `origin/main`, the certificate, the
+   notary profile (it vanished from the Keychain once, 2026-12-22, and cost a whole build), the Telegram and Sparkle keys.
 1. Bumps `CFBundleShortVersionString` to the supplied version and increments `CFBundleVersion`.
-2. Runs `Scripts/build-app-bundle.sh` to produce `dist/Gizmate.app` and `dist/Gizmate.dmg` (universal, ad-hoc signed, Sparkle.framework bundled and signed).
+2. Runs `Scripts/build-app-bundle.sh` to produce `dist/Gizmate.app` and `dist/Gizmate.dmg` (universal, signed and notarized, Sparkle.framework bundled and signed).
 3. Signs the DMG via Sparkle's `sign_update` (uses the EdDSA private key in macOS Keychain).
 4. Appends an `<item>` to `appcast-gizmate.xml` with `sparkle:edSignature`, length, version metadata.
 5. Renames `dist/Gizmate.dmg` → `dist/Gizmate-<version>.dmg` so the URL in the appcast matches the GitHub Release asset name.
+
+`Scripts/publish.sh` checks the DMG as a stranger's Mac would (notarization, both architectures, version, feed, EdDSA
+signature), waits for CI on the commit it was built from, and pushes the feed only after the public DMG is byte for
+byte this one. The tag is `gizmate-vX.Y.Z`; betas are pre-releases.
+
+CI (`.github/workflows/macos-ci.yml`) tests every commit on `main`, and builds the app and disk image as a release does,
+signed ad hoc, and starts it. It never holds a signing key: whoever could change a workflow could then sign as us.
+A run that ends with "not acquired by Runner" is GitHub having no free Mac: run it again.
 
 Step 1 goes through `PlistBuddy`, which rewrites `Resources/Info.plist` whole: it
 strips every XML comment and re-sorts the keys. So do not explain anything in that

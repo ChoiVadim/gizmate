@@ -11,7 +11,8 @@
 #   2. Builds dist/Gizmate.app and dist/Gizmate.dmg via build-app-bundle.sh.
 #   3. Calls Sparkle's sign_update to produce an EdDSA signature for the dmg.
 #   4. Appends a new <item> to appcast-gizmate.xml.
-#   5. Prints next steps (commit, tag, push, GitHub Release upload).
+#
+# Scripts/publish.sh then checks the result and publishes it.
 #
 # Prereqs (one-time):
 #   - Generate Sparkle EdDSA keys:  /path/to/Sparkle/bin/generate_keys
@@ -19,12 +20,6 @@
 #     Replace SUPublicEDKey in Resources/Info.plist with the printed public key.
 #   - Make Sparkle's bin/sign_update available in PATH, OR set SPARKLE_BIN
 #     to the directory that contains it (e.g. /opt/homebrew/Caskroom/sparkle).
-#
-# After this script (it prints the same commands with the version filled in):
-#   - git add appcast-gizmate.xml Resources/Info.plist
-#   - git commit -m "Release Gizmate X.Y.Z"
-#   - git tag gizmate-vX.Y.Z && git push --tags
-#   - gh release create gizmate-vX.Y.Z dist/Gizmate-X.Y.Z.dmg --prerelease ...
 
 set -euo pipefail
 
@@ -64,6 +59,22 @@ if [ -z "$SIGN_UPDATE" ]; then
     echo "and either add it to PATH or set SPARKLE_BIN to the directory containing sign_update." >&2
     exit 1
 fi
+
+# 0. Everything that would stop the release is asked now, not after a quarter of an hour of building.
+cd "$ROOT"
+stop() { echo "$1" >&2; exit 1; }
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || stop "$VERSION is not a version like 0.2.0"
+[ -z "$(git status --porcelain)" ] || stop "The working tree has uncommitted changes."
+git fetch -q origin main --tags
+[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || stop "HEAD is not what origin/main has."
+[ -z "$(git tag -l "gizmate-v$VERSION")" ] || stop "gizmate-v$VERSION exists already."
+[ -n "${DEVELOPER_ID:-}" ] && [ -n "${NOTARIZE_PROFILE:-}" ] || stop "Set DEVELOPER_ID and NOTARIZE_PROFILE first (source .envrc.local)."
+security find-identity -v -p codesigning | grep -qF "$DEVELOPER_ID" || stop "No \"$DEVELOPER_ID\" certificate in the Keychain."
+xcrun notarytool history --keychain-profile "$NOTARIZE_PROFILE" >/dev/null || stop "Apple's notary does not take the profile $NOTARIZE_PROFILE (docs/RELEASING.md, store-credentials)."
+security find-generic-password -s gizmate-telegram-app >/dev/null 2>&1 || stop "No gizmate-telegram-app in the Keychain: Telegram would not sign in."
+security find-generic-password -s "https://sparkle-project.org" >/dev/null 2>&1 || stop "No Sparkle signing key in the Keychain."
+# A build that stops leaves the version as it was.
+trap 'git checkout -q -- Resources/Info.plist appcast-gizmate.xml' ERR INT TERM
 
 # 1. Bump version in Info.plist.
 echo "Updating Info.plist to version $VERSION"
@@ -122,10 +133,5 @@ mv "$DMG_PATH" "$ROOT/dist/$DMG_FILENAME"
 echo
 echo "Gizmate $VERSION prepared (build $NEW_BUILD, tag $TAG)."
 echo
-echo "Next steps:"
-echo "  git add Resources/Info.plist appcast-gizmate.xml"
-echo "  git commit -m \"Release Gizmate $VERSION\""
-echo "  git tag $TAG && git push origin main --tags"
-echo "  gh release create $TAG dist/$DMG_FILENAME --prerelease \\"
-echo "      --title \"Gizmate $VERSION\" --notes \"...\""
-
+echo "Next: write the release notes to a file, then"
+echo "  bash Scripts/publish.sh $VERSION notes.md"

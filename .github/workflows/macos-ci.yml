@@ -1,20 +1,28 @@
 name: macOS CI
 
-# Deliberately just build + test. Packaging needs a Developer ID identity a
-# runner does not have, and the release is cut locally anyway.
+# The code is built and tested, and the app is put together the way a release is, then started. Signing with the
+# Developer ID, notarizing and publishing stay on the maintainer's Mac: their keys are never on a runner.
 
 on:
   push:
     branches:
       - main
+    # What no build or test reads.
+    paths-ignore:
+      - "site/**"
+      - "docs/**"
+      - "*.md"
+      - "appcast-gizmate.xml"
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request replaces its older run. On main every commit keeps its own: Scripts/publish.sh
+# asks whether the commit being released passed.
 concurrency:
-  group: macos-ci-${{ github.workflow }}-${{ github.ref }}
+  group: macos-ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -37,3 +45,30 @@ jobs:
 
       - name: Test
         run: swift test
+
+  package:
+    name: Package and start
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+
+      - name: Build the universal app and disk image, signed ad hoc
+        run: bash Scripts/build-app-bundle.sh
+
+      # 0.1.0 died on launch on every Mac but the one that built it, so it starts here from another folder, with the
+      # build's own files out of reach.
+      - name: Start it
+        run: |
+          mv dist/Gizmate.app "$RUNNER_TEMP/" && mv .build "$RUNNER_TEMP/moved-build"
+          "$RUNNER_TEMP/Gizmate.app/Contents/MacOS/Gizmate" > "$RUNNER_TEMP/gizmate.log" 2>&1 &
+          pid=$!
+          sleep 20
+          if ! kill -0 "$pid"; then
+            cat "$RUNNER_TEMP/gizmate.log"
+            exit 1
+          fi
+          test -f ~/Gizmos/explain/index.html
+          kill "$pid"
