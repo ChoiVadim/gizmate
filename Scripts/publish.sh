@@ -57,6 +57,10 @@ git commit -qm "Release Gizmate $VERSION"
 git tag "$TAG"
 git push -q origin "$TAG"
 gh release create "$TAG" "$DMG" -R "$REPO" --prerelease --title "Gizmate $VERSION" --notes-file "$NOTES"
-curl -sfL "https://github.com/$REPO/releases/download/$TAG/Gizmate-$VERSION.dmg" | cmp - "$DMG" || stop "The public DMG is not this one. The feed was not pushed."
+# GitHub answers 404 for a few seconds after a release is made.
+PUBLIC=".build/public.dmg"
+curl -sfL --retry 10 --retry-all-errors --retry-delay 5 -o "$PUBLIC" "https://github.com/$REPO/releases/download/$TAG/Gizmate-$VERSION.dmg" &&
+    cmp "$PUBLIC" "$DMG" || stop "The public DMG is not this one. The feed was not pushed: once it is right, git push origin main."
+rm -f "$PUBLIC"
 git push -q origin main
 echo "Gizmate $VERSION is out. The feed shows it within five minutes."
